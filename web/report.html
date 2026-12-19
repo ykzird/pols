@@ -1,0 +1,1491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pols Run Report</title>
+<style>
+:root{
+  --bg:#080a0f; --panel:#10141d; --panel2:#151a25; --line:#232a38; --text:#e8edf7;
+  --muted:#8290a8; --accent:#ff5c4d; --accent2:#5ec8ff; --ok:#4ade80; --bad:#fb7185;
+  --chip:#1a2130;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',Inter,ui-sans-serif,system-ui,-apple-system,Arial,sans-serif}
+body{min-height:100vh;background:
+  radial-gradient(1000px 380px at 8% -14%, rgba(255,92,77,.12), transparent 60%),
+  radial-gradient(850px 340px at 100% -14%, rgba(94,200,255,.08), transparent 55%),
+  var(--bg);background-attachment:fixed}
+.topbar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 22px;background:rgba(8,10,15,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px;text-decoration:none;color:inherit;border-radius:9px;padding:2px 8px 2px 2px;transition:.15s}
+a.brand:hover{background:rgba(255,255,255,.035)}
+a.brand:hover .logo{box-shadow:0 0 24px rgba(255,92,77,.65)}
+.brand:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+.logo{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,var(--accent),#ff9d4d);box-shadow:0 0 18px rgba(255,92,77,.45);display:grid;place-items:center;font-size:14px;color:#160604;flex:none;transition:.15s}
+.brand small{display:block;font-weight:500;font-size:10.5px;color:var(--muted);letter-spacing:.2px}
+.runhead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;flex:1;min-width:180px}
+.runhead h1{font-size:17px;margin:0;font-weight:650}
+.runhead .meta{font-size:11.5px;color:var(--muted)}
+.badge{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:#c7d2e5;white-space:nowrap;line-height:1.5}
+.badge.src{border-color:rgba(255,92,77,.45);color:#ffb0a6;background:rgba(255,92,77,.10)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+button.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:6px 11px;border-radius:8px;font-size:12px;cursor:pointer;transition:.15s;font-family:inherit}
+button.btn:hover{border-color:#3a465c;background:#1b2231}
+button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
+
+/* condensed metrics header strip: one horizontal row of columns (flat, no cards) */
+.summary{display:grid;grid-template-columns:repeat(4,minmax(150px,.74fr)) minmax(0,2.84fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 12px;background:rgba(255,255,255,.012);font-variant-numeric:tabular-nums}
+.summary-hero{display:contents}
+.shero{padding:8px 12px 9px;min-width:0;border-left:1px solid var(--line)}
+.shero:first-child{border-left:0}
+.shero .shk{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.8px;color:var(--gc,#90a0bb);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shero .shv{font-size:23px;font-weight:650;line-height:1.12;margin-top:2px;color:#f2f6fd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shero .shv small{font-size:11px;color:var(--muted);font-weight:500;margin-left:3px}
+.shero .shs{font-size:10px;color:#71809a;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.summary-more{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:2px 14px;align-content:center;padding:7px 14px;border-left:1px solid var(--line);font-size:11px;color:#94a3bb}
+.smitem{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap;min-width:0;overflow:hidden}
+.smitem .dot{width:5px;height:5px;align-self:center;flex:none}
+.smk{font-size:9px;text-transform:uppercase;letter-spacing:.5px;color:#7f8ea8;font-weight:600;flex:none}
+.smv{font-size:11.5px;font-weight:650;color:#e3eaf6;flex:none}
+.smv small{font-size:9.5px;color:var(--muted);font-weight:500;margin-left:2px}
+.sms{font-size:9.5px;color:#66748c;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1080px){
+  .summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shero:nth-child(odd){border-left:0}
+  .shero:nth-child(n+3){border-top:1px solid var(--line)}
+  .summary-more{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);padding:7px 12px;grid-template-columns:repeat(auto-fit,minmax(175px,1fr))}
+}
+@media(max-width:640px){.shero{padding:7px 12px 8px}.shero .shv{font-size:19px}}
+
+/* global timeline tool */
+.timeline{padding:10px 0 8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin-bottom:0}
+.tl-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.tl-label{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:#c4d0e4}
+.tl-sub{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:11px;margin-left:6px}
+.tl-controls{display:inline-flex;align-items:center;gap:4px}
+.tbtn{appearance:none;border:1px solid transparent;background:transparent;color:var(--muted);font:inherit;font-size:12px;min-width:28px;height:26px;padding:0 8px;border-radius:7px;cursor:pointer;transition:.15s;line-height:1}
+.tbtn:hover{color:#fff;background:rgba(255,255,255,.045);border-color:var(--line)}
+.tbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.tbtn.wide{font-size:11.5px}
+.tl-wrap{height:64px;width:100%}
+.tl-wrap canvas{width:100%;height:100%;display:block;touch-action:none;border-radius:4px}
+.tl-wrap canvas:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+.tl-foot{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin-top:4px}
+.tl-foot .range{color:#cfd9e9;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.tl-foot .hint{font-size:11px;color:#66748c;line-height:1.45}
+.tl-foot .hint b{color:#aebcd2;font-weight:600}
+
+/* flat chart sections (no cards) */
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(540px,100%),1fr));gap:0 30px}
+.chart{min-width:0;padding:14px 0 8px 12px;border-bottom:1px solid var(--line);border-left:2px solid transparent;transition:border-color .15s ease}
+.chart.selected{border-left-color:var(--accent)}
+.chart.wide{grid-column:1/-1}
+.chead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;padding:0 2px 6px;flex-wrap:wrap}
+.ctitlerow{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;padding-top:2px}
+.ctitle{font-size:12.5px;font-weight:600;color:#eef3fb}
+.cunit{font-size:11px;color:var(--muted);font-weight:400}
+.crange{font-size:10.5px;color:#ffb6ae;background:rgba(255,92,77,.09);border:1px solid rgba(255,92,77,.28);border-radius:999px;padding:1px 7px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.useglobal{appearance:none;border:0;background:transparent;color:#9fb3cf;font:inherit;font-size:10.5px;cursor:pointer;padding:2px 4px;border-radius:4px;text-decoration:underline;text-underline-offset:2px}
+.useglobal:hover{color:#fff}
+.useglobal:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.chead-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.legend{display:flex;gap:2px;flex-wrap:wrap}
+.chip{appearance:none;display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11px;color:#c3d0e4;background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 5px;cursor:pointer;user-select:none;transition:.12s}
+.chip:hover{background:rgba(255,255,255,.045);border-color:var(--line)}
+.chip:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.chip.off{opacity:.32;text-decoration:line-through}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.adjustbtn{appearance:none;display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:10.5px;color:#7f8da5;background:transparent;border:1px solid transparent;border-radius:6px;padding:3px 7px;cursor:pointer;transition:.15s;white-space:nowrap}
+.adjustbtn:hover{color:#e8edf7;border-color:var(--line);background:rgba(255,255,255,.035)}
+.adjustbtn[aria-pressed="true"]{color:#ffd6d1;border-color:rgba(255,92,77,.55);background:rgba(255,92,77,.10)}
+.adjustbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.cwrap{position:relative;height:186px;width:100%}
+.cwrap canvas{width:100%;height:100%;display:block;touch-action:pan-y;cursor:crosshair}
+.chart.selected .cwrap canvas{touch-action:none;cursor:grab}
+.chart.selected .cwrap canvas:active{cursor:grabbing}
+.empty{padding:36px 18px;text-align:center;color:var(--muted);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:13px}
+.tooltip{position:fixed;z-index:50;pointer-events:none;background:rgba(13,17,26,.96);border:1px solid #2e394d;border-radius:9px;padding:7px 9px;font-size:12px;box-shadow:0 12px 34px rgba(0,0,0,.5);min-width:150px;max-width:280px;display:none}
+.tooltip .tt{font-size:11px;color:var(--muted);margin-bottom:5px;display:flex;justify-content:space-between;gap:10px}
+.tooltip .tr{display:flex;align-items:center;gap:7px;padding:1.5px 0;font-variant-numeric:tabular-nums}
+.tooltip .tr .name{color:#b8c4d9;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tooltip .tr .val{font-weight:600}
+.tooltip{max-width:340px}
+.tooltip .tasep{height:1px;background:var(--line);margin:6px 0 5px}
+.tooltip .ta{font-size:11px;line-height:1.4;margin-top:4px;max-width:320px}
+.tooltip .ta .tah{display:flex;align-items:center;gap:5px;font-weight:600;color:#e8edf7}
+.tooltip .ta .tad{color:#9fb0c8;font-variant-numeric:tabular-nums;margin-top:1px;white-space:normal;overflow-wrap:anywhere}
+
+/* anomaly summary + chart badges (flat, hairline style) */
+.anomalies{border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 12px;background:rgba(255,255,255,.012)}
+.an-head{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;padding:9px 0 8px}
+.an-title{font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:#c4d0e4}
+.an-title .an-sub{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted);font-size:11px;margin-left:6px}
+.an-counts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ancount{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:#c7d2e5;border:1px solid var(--line);border-radius:999px;padding:1px 8px;background:var(--chip);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ancount .dot{width:6px;height:6px}
+.an-types{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;padding:0 0 8px;font-size:10.5px;color:#93a2ba}
+.antype{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.antype b{color:#d5deee;font-weight:600}
+.an-list{max-height:236px;overflow-y:auto;border-top:1px solid var(--line);-webkit-overflow-scrolling:touch}
+.an-table{width:100%;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+.an-table th{position:sticky;top:0;z-index:1;background:#0c1018;color:#7c8aa3;font-size:9.5px;text-transform:uppercase;letter-spacing:.7px;font-weight:600;text-align:left;padding:5px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.an-table td{padding:5px 10px;border-bottom:1px solid rgba(35,42,56,.65);vertical-align:top;color:#cfd9e9}
+.an-table tr:last-child td{border-bottom:0}
+.an-row{cursor:pointer}
+.an-row:hover td{background:rgba(255,255,255,.035)}
+.an-row:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:-2px}
+.an-row.focused td{background:rgba(255,92,77,.075)}
+.an-row.focused td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
+.an-time{color:#eef3fb;white-space:nowrap;font-weight:600}
+.an-dur{color:var(--muted);white-space:nowrap}
+.an-typecell{white-space:nowrap}
+.an-typelabel{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.an-sev{display:inline-block;font-size:9px;letter-spacing:.5px;text-transform:uppercase;padding:0 5px;border-radius:3px;border:1px solid currentColor;margin-left:7px;vertical-align:1px;font-weight:650;line-height:1.55}
+.an-signals{color:#aebcd2;line-height:1.45}
+.an-empty{padding:10px 2px;color:var(--muted);font-size:12px}
+.cbadge{appearance:none;display:inline-flex;align-items:center;gap:4px;font:inherit;font-size:10px;font-weight:650;line-height:1.5;color:var(--bc,#ff8c80);background:color-mix(in srgb,var(--bc,#ff5c4d) 9%,transparent);border:1px solid color-mix(in srgb,var(--bc,#ff5c4d) 42%,transparent);border-radius:999px;padding:0 7px;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums;transition:.15s}
+.cbadge[hidden]{display:none}
+.cbadge:hover{background:color-mix(in srgb,var(--bc,#ff5c4d) 18%,transparent);color:#fff}
+.cbadge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+@media(max-width:640px){.cwrap{height:158px}main{padding:12px}.topbar{padding:10px 12px}.an-table .an-dur{display:none}.an-table th:nth-child(2){display:none}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" id="brandLink" href="/" title="Back to Pols Hub">
+    <div class="logo">P</div>
+    <div>Pols<small>interactive run report</small></div>
+  </a>
+  <div class="runhead">
+    <h1 id="runLabel">Run</h1>
+    <span class="badge src" id="srcBadge">source</span>
+    <span class="meta" id="runMeta"></span>
+  </div>
+  <div class="actions">
+    <button class="btn" id="btnJson" title="Download the run data as JSON">Download JSON</button>
+  </div>
+</header>
+<main>
+  <section class="summary" id="summary" aria-label="Run metrics"></section>
+
+  <section class="timeline" aria-label="Timeline tool">
+    <div class="tl-head">
+      <div class="tl-label">Timeline <span class="tl-sub" id="tlSub">global · all graphs</span></div>
+      <div class="tl-controls">
+        <button class="tbtn" id="tlOut" title="Zoom out" aria-label="Zoom timeline out">−</button>
+        <button class="tbtn" id="tlIn" title="Zoom in" aria-label="Zoom timeline in">+</button>
+        <button class="tbtn wide" id="tlReset" title="Reset timeline and all per-graph ranges">Reset all</button>
+      </div>
+    </div>
+    <div class="tl-wrap"><canvas id="tlCanvas" tabindex="0" role="slider" aria-label="Global timeline window"></canvas></div>
+    <div class="tl-foot">
+      <span class="range" id="rangeReadout">–</span>
+      <span class="hint" id="tlHint"></span>
+    </div>
+  </section>
+
+  <section class="anomalies" id="anomalies" aria-label="Anomaly detection" hidden>
+    <div class="an-head">
+      <div class="an-title">Anomalies <span class="an-sub" id="anSub"></span></div>
+      <div class="an-counts" id="anCounts"></div>
+    </div>
+    <div class="an-types" id="anTypes"></div>
+    <div class="an-list" id="anList"></div>
+  </section>
+
+  <section class="charts" id="charts" aria-label="Metric graphs"></section>
+  <div class="empty" id="empty" hidden>No samples in this run.</div>
+</main>
+<div class="tooltip" id="tooltip"></div>
+<script>window.__RUN__ = __POLS_DATA__;</script>
+<script>
+(function(){
+  'use strict';
+  const run = window.__RUN__ || {};
+  const cols = Array.isArray(run.columns) ? run.columns : [];
+  const raw = Array.isArray(run.samples) ? run.samples : [];
+  const N = raw.length;
+  const PALETTE = ['#ff6b5e','#5ec8ff','#8dff9e','#ffd166','#c792ea','#4dd0e1','#ff9f43','#a3e635','#f472b6','#93c5fd','#facc15','#2dd4bf'];
+  const T = new Float64Array(N);
+  const S = cols.map((c, ci) => {
+    const a = new Float64Array(N);
+    for (let i = 0; i < N; i++) { const v = raw[i][ci + 1]; a[i] = (v === null || v === undefined) ? NaN : +v; }
+    return a;
+  });
+  for (let i = 0; i < N; i++) T[i] = raw[i][0];
+
+  const $ = id => document.getElementById(id);
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtNum = (v, d) => {
+    if (!isFinite(v)) return '—';
+    if (d === undefined || d === null) d = Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2;
+    return (+v).toLocaleString(undefined, {minimumFractionDigits: d, maximumFractionDigits: d});
+  };
+  const fmtDur = ms => {
+    ms = Math.max(0, ms);
+    const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+  };
+  const fmtT = (ms, withMs) => {
+    const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60), ss = Math.floor(s % 60);
+    let out = String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0');
+    if (withMs) out += '.' + String(Math.floor((s % 1) * 10));
+    return out;
+  };
+  const wallTime = t => {
+    if (!run.startedAt) return '';
+    const d = new Date(new Date(run.startedAt).getTime() + t);
+    return isNaN(d) ? '' : d.toLocaleTimeString();
+  };
+  const colIndexByKey = {};
+  cols.forEach((c, i) => { colIndexByKey[c.key] = i; });
+  const colByKey = k => colIndexByKey[k] === undefined ? null : { col: cols[colIndexByKey[k]], data: S[colIndexByKey[k]] };
+  const valid = arr => { const out = []; for (let i = 0; i < arr.length; i++) if (isFinite(arr[i])) out.push(arr[i]); return out; };
+  const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN;
+  const max = a => a.length ? Math.max.apply(null, a) : NaN;
+  const pctLow = (arr, frac) => {
+    const v = valid(arr).filter(x => x > 0).sort((a, b) => a - b);
+    if (!v.length) return NaN;
+    const k = Math.max(1, Math.floor(v.length * frac));
+    return avg(v.slice(0, k));
+  };
+
+  // ---------- anomaly detection (pure, deterministic, client-side) ----------
+  // Robust local baselines (1 s block medians + rolling +/-20 s median/MAD), active-regime
+  // gating, pre/post recovery bracketing and hysteresis, then merge correlated metric hits
+  // into events. Tuned on real 20 Hz poller runs + 1 Hz Adrenalin imports.
+  function anFmtVal(v, m) {
+    if (!(v === v && isFinite(v))) return '—';
+    const d = m.decimals !== undefined ? m.decimals : (Math.abs(v) >= 1000 ? 0 : Math.abs(v) >= 100 ? 1 : 2);
+    return (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function anUnit(m) { return m.unit ? (m.unit === '%' || m.unit === '°C' ? m.unit : ' ' + m.unit) : ''; }
+  function anFmtDelta(m) {
+    if (m.direction === 'bad') return m.label + ' ' + anFmtVal(m.value, m) + anUnit(m) + ' (suspect)';
+    if (m.unit && m.unit === m.label) return m.label + ' ' + anFmtVal(m.base, m) + ' → ' + anFmtVal(m.value, m) + anUnit(m);
+    return m.label + ' ' + anFmtVal(m.base, m) + anUnit(m) + ' → ' + anFmtVal(m.value, m) + anUnit(m);
+  }
+  function anFmtDur(ms) {
+    const s = Math.max(0, ms) / 1000;
+    return (s < 10 ? Number(s.toFixed(2)) : Number(s.toFixed(1))) + ' s';
+  }
+  function anLowerBoundIdx(T, t) {
+    let lo = 0, hi = T.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
+    return Math.min(T.length - 1, lo);
+  }
+  function detectAnomalies(T, S, cols) {
+    const N = T.length;
+    const out = { events: [], counts: { high: 0, med: 0, low: 0, total: 0 } };
+    if (N < 8) return out;
+    const colIdx = {};
+    cols.forEach((c, i) => { colIdx[c.key] = i; });
+
+    // sampling cadence (median dt)
+    const diffs = [];
+    for (let i = 1; i < N; i++) { const d = T[i] - T[i - 1]; if (d > 0 && isFinite(d)) diffs.push(d); }
+    diffs.sort((a, b) => a - b);
+    const dt = diffs.length ? diffs[diffs.length >> 1] : 50;
+    const T0 = T[0], T1 = T[N - 1];
+    const EDGE_MS = Math.max(3000, dt * 4);
+    const BLOCK_MS = Math.max(1000, dt);
+    const WIN_MS = 20000;
+    const BRACKET_MS = Math.max(2000, dt * 2);
+    const MERGE_GAP_MS = Math.max(300, dt * 2);
+    const BRIDGE_MS = Math.max(400, dt * 1.5);
+    const blockSamples = Math.max(1, Math.round(BLOCK_MS / dt));
+    const M = Math.ceil(N / blockSamples);
+    const winBlocks = Math.max(2, Math.round(WIN_MS / BLOCK_MS));
+    const blockOf = new Int32Array(N);
+    for (let i = 0; i < N; i++) blockOf[i] = Math.min(M - 1, Math.floor(i / blockSamples));
+
+    const medianRange = (arr, from, to) => {
+      let n = 0;
+      for (let i = from; i <= to; i++) { const v = arr[i]; if (v === v && isFinite(v)) n++; }
+      if (!n) return NaN;
+      const s = new Float64Array(n); let j = 0;
+      for (let i = from; i <= to; i++) { const v = arr[i]; if (v === v && isFinite(v)) s[j++] = v; }
+      s.sort();
+      return (n & 1) ? s[n >> 1] : (s[(n >> 1) - 1] + s[n >> 1]) / 2;
+    };
+
+    // 1 s block medians per requested column
+    const scratch = new Float64Array(blockSamples);
+    const colBlock = new Map();
+    function getBlocks(key) {
+      if (colBlock.has(key)) return colBlock.get(key);
+      const ci = colIdx[key];
+      if (ci === undefined) { colBlock.set(key, null); return null; }
+      const arr = S[ci];
+      const blocks = new Float64Array(M).fill(NaN);
+      for (let k = 0; k < M; k++) {
+        const s = k * blockSamples, e = Math.min(N, s + blockSamples);
+        let n = 0;
+        for (let i = s; i < e; i++) { const v = arr[i]; if (v === v && isFinite(v)) scratch[n++] = v; }
+        if (!n) continue;
+        const sub = scratch.subarray(0, n).sort();
+        blocks[k] = (n & 1) ? sub[n >> 1] : (sub[(n >> 1) - 1] + sub[n >> 1]) / 2;
+      }
+      colBlock.set(key, blocks);
+      return blocks;
+    }
+    const baseCache = new Map();
+    function getBaseline(key) {
+      if (baseCache.has(key)) return baseCache.get(key);
+      const blocks = getBlocks(key);
+      if (!blocks) { baseCache.set(key, null); return null; }
+      const base = new Float64Array(M).fill(NaN), mad = new Float64Array(M).fill(NaN);
+      const vals = new Float64Array(2 * winBlocks + 1);
+      for (let k = 0; k < M; k++) {
+        const lo = Math.max(0, k - winBlocks), hi = Math.min(M - 1, k + winBlocks);
+        let n = 0;
+        for (let j = lo; j <= hi; j++) { const v = blocks[j]; if (v === v && isFinite(v)) vals[n++] = v; }
+        if (n < 3) continue;
+        const sorted = vals.subarray(0, n).sort();
+        const med = (n & 1) ? sorted[n >> 1] : (sorted[(n >> 1) - 1] + sorted[n >> 1]) / 2;
+        base[k] = med;
+        for (let j = 0; j < n; j++) vals[j] = Math.abs(vals[j] - med);
+        const ad = vals.subarray(0, n).sort();
+        mad[k] = (n & 1) ? ad[n >> 1] : (ad[(n >> 1) - 1] + ad[n >> 1]) / 2;
+      }
+      const res = { base, mad };
+      baseCache.set(key, res);
+      return res;
+    }
+
+    // signal thresholds: absMin + rel * baseline, plus a noise floor from MAD
+    const SIGNALS = [
+      { key: 'gpu_usage',   kind: 'drop',  activeMin: 50,   absMin: 25,  rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, label: 'GPU usage' },
+      { key: 'gpu_power',   kind: 'drop',  activeMin: 120,  absMin: 45,  rel: 0.22, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, label: 'GPU power' },
+      { key: 'gpu_sclk',    kind: 'drop',  activeMin: 1500, absMin: 500, rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, label: 'GPU core clock' },
+      { key: 'gpu_mclk',    kind: 'drop',  activeMin: 1800, absMin: 80,  rel: 0.05, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, label: 'GPU memory clock' },
+      { key: 'gpu_voltage', kind: 'drop',  activeMin: 950,  absMin: 120, rel: 0.10, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, label: 'GPU voltage', supportOnly: true },
+      { key: 'fps',         kind: 'drop',  activeMin: 25,   absMin: 20,  rel: 0.40, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, label: 'FPS' },
+      { key: 'gpu_vram',    kind: 'drop',  activeMin: 1500, absMin: 600, rel: 0.10, minDurMs: Math.max(300, dt * 1.2), recoverFrac: 0.80, label: 'VRAM used' },
+      { key: 'gpu_fan',     kind: 'drop',  activeMin: 400,  absMin: 200, rel: 0.50, minDurMs: Math.max(500, dt * 1.5), recoverFrac: 0.70, label: 'Fan speed', requireGpuActive: true },
+      { key: 'gpu_hotspot', kind: 'spike', activeMin: 50,   absMin: 10,  rel: 0.12, minDurMs: Math.max(0, dt * 0.8), label: 'Hotspot temp', requireGpuActive: true },
+      { key: 'gpu_temp',    kind: 'spike', activeMin: 45,   absMin: 8,   rel: 0.10, minDurMs: Math.max(0, dt * 0.8), label: 'GPU temp', requireGpuActive: true }
+    ];
+    function colMeta(key) {
+      const c = cols[colIdx[key]];
+      return { key, label: c ? (c.label || key) : key, unit: c ? (c.unit || '') : '', decimals: c && c.decimals !== undefined ? c.decimals : undefined };
+    }
+    const powIdx = colIdx.gpu_power !== undefined ? colIdx.gpu_power : (colIdx.gpu_usage !== undefined ? colIdx.gpu_usage : -1);
+    const POW_ACTIVE = colIdx.gpu_power !== undefined ? 100 : 40;
+
+    const hits = [];
+    for (const sig of SIGNALS) {
+      const ci = colIdx[sig.key];
+      if (ci === undefined) continue;
+      const arr = S[ci];
+      const bl = getBaseline(sig.key);
+      if (!bl) continue;
+      const { base, mad } = bl;
+      const flag = new Uint8Array(N);
+      for (let k = 0; k < M; k++) {
+        const b = base[k];
+        if (!(b === b && isFinite(b))) continue;
+        if (b < sig.activeMin) continue;
+        const sigma = mad[k] === mad[k] ? 1.4826 * mad[k] : 0;
+        const thr = Math.max(sig.absMin, sig.rel * Math.abs(b), 3.5 * sigma);
+        const s = k * blockSamples, e = Math.min(N, s + blockSamples);
+        for (let i = s; i < e; i++) {
+          const v = arr[i]; if (!(v === v && isFinite(v))) continue;
+          if (sig.kind === 'drop' ? (b - v) >= thr : (v - b) >= thr) flag[i] = 1;
+        }
+      }
+      // extract runs, bridging short NaN holes (FPS/frame readings can be missing per sample)
+      let i = 0;
+      while (i < N) {
+        if (!flag[i]) { i++; continue; }
+        const s = i;
+        let last = i; i++;
+        while (i < N) {
+          if (flag[i]) { last = i; i++; continue; }
+          const v = arr[i];
+          if (v === v && isFinite(v)) break; // finite normal value ends the run
+          let j = i + 1; while (j < N && !flag[j] && !(arr[j] === arr[j] && isFinite(arr[j]))) j++;
+          if (j < N && flag[j] && (T[j] - T[last]) <= BRIDGE_MS) { last = j; i = j + 1; continue; }
+          break;
+        }
+        const e = last;
+        const runDur = (T[e] - T[s]) + dt;
+        if (runDur < sig.minDurMs - 1e-6) continue;
+        if (T[s] < T0 + EDGE_MS || T[e] > T1 - EDGE_MS) continue;
+        let extreme = sig.kind === 'drop' ? Infinity : -Infinity, exIdx = s;
+        for (let j = s; j <= e; j++) {
+          const v = arr[j]; if (v !== v || !isFinite(v)) continue;
+          if ((sig.kind === 'drop' && v < extreme) || (sig.kind === 'spike' && v > extreme)) { extreme = v; exIdx = j; }
+        }
+        if (!isFinite(extreme)) continue;
+        const k0 = blockOf[exIdx], b0 = base[k0];
+        if (!(b0 === b0 && isFinite(b0)) || b0 < sig.activeMin) continue;
+        const thr0 = Math.max(sig.absMin, sig.rel * Math.abs(b0), mad[k0] === mad[k0] ? 3.5 * 1.4826 * mad[k0] : 0);
+        // bracket / recovery gate: pre & post medians must look like the active baseline
+        const spanN = Math.max(1, Math.round(BRACKET_MS / dt));
+        const preS = Math.max(0, s - spanN), postE = Math.min(N - 1, e + spanN);
+        const pre = medianRange(arr, preS, s - 1), post = medianRange(arr, e + 1, postE);
+        if (!isFinite(pre) || !isFinite(post)) continue;
+        if (sig.kind === 'drop') {
+          const need = Math.max(sig.activeMin, sig.recoverFrac * b0);
+          if (pre < need || post < need) continue;
+        } else {
+          if (pre < sig.activeMin || post < sig.activeMin) continue;
+          if (pre > b0 + thr0 * 0.5 || post > b0 + thr0 * 0.5) continue;
+        }
+        if (sig.requireGpuActive && powIdx >= 0) {
+          const powArr = S[powIdx];
+          const pPre = medianRange(powArr, preS, s - 1), pPost = medianRange(powArr, e + 1, postE);
+          if (!(pPre >= POW_ACTIVE && pPost >= POW_ACTIVE)) continue;
+        }
+        const meta = colMeta(sig.key);
+        hits.push({
+          key: sig.key, kind: sig.kind, s, e, start: T[s], end: T[e] + dt,
+          base: b0, value: extreme, exIdx, thr: thr0,
+          delta: sig.kind === 'drop' ? b0 - extreme : extreme - b0,
+          relDrop: sig.kind === 'drop' ? (b0 - extreme) / Math.max(1e-9, Math.abs(b0)) : (extreme - b0) / Math.max(1e-9, Math.abs(b0)),
+          label: meta.label, unit: meta.unit, decimals: meta.decimals,
+          type: sig.key === 'gpu_sclk' || sig.key === 'gpu_mclk' ? 'gpu_clock_drop'
+            : sig.key === 'gpu_usage' ? 'gpu_usage_drop'
+            : sig.key === 'gpu_power' ? 'gpu_power_drop'
+            : sig.key === 'gpu_voltage' ? 'gpu_voltage_drop'
+            : sig.key === 'fps' ? 'fps_drop'
+            : sig.key === 'gpu_vram' ? 'vram_drop'
+            : sig.key === 'gpu_fan' ? 'fan_anomaly'
+            : 'thermal_spike',
+          signal: sig
+        });
+      }
+    }
+
+    // merge correlated hits into events
+    hits.sort((a, b) => a.start - b.start || a.end - b.end);
+    const clusters = [];
+    for (const h of hits) {
+      let placed = false;
+      for (let ci = clusters.length - 1; ci >= 0; ci--) {
+        const c = clusters[ci];
+        if (c.end + MERGE_GAP_MS < h.start) break;
+        if (h.start <= c.end + MERGE_GAP_MS && h.end >= c.start - MERGE_GAP_MS) {
+          c.end = Math.max(c.end, h.end); c.start = Math.min(c.start, h.start);
+          c.hits.push(h); placed = true; break;
+        }
+      }
+      if (!placed) clusters.push({ start: h.start, end: h.end, hits: [h] });
+    }
+    const TYPE_LABEL = {
+      perf_dip: 'GPU performance dip', gpu_usage_drop: 'GPU usage drop', gpu_power_drop: 'GPU power drop',
+      gpu_clock_drop: 'GPU clock drop', gpu_voltage_drop: 'GPU voltage drop', fps_drop: 'FPS drop',
+      vram_drop: 'VRAM drop', fan_anomaly: 'Fan anomaly', thermal_spike: 'Thermal spike', bad_sample: 'Bad sample'
+    };
+    const KEY_ORDER = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage', 'fps', 'gpu_vram', 'gpu_hotspot', 'gpu_temp', 'gpu_fan'];
+    const SEV_COLOR = { high: '#ff5c4d', med: '#ffd166', low: '#5ec8ff' };
+    let eid = 0;
+    for (const c of clusters) {
+      const byKey = new Map();
+      for (const h of c.hits) {
+        const cur = byKey.get(h.key);
+        if (!cur || h.delta > cur.delta) byKey.set(h.key, h);
+      }
+      let metas = Array.from(byKey.values());
+      if (metas.every(m => m.signal.supportOnly)) continue; // voltage-only glitches are not events on their own
+      metas = metas.filter(m => !m.signal.supportOnly || metas.length >= 2);
+      metas.sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key));
+      const type = metas.length >= 2 ? 'perf_dip' : metas[0].type;
+      let start = c.start, end = c.end;
+      for (const h of metas) { start = Math.min(start, h.start); end = Math.max(end, h.end); }
+      const maxRel = Math.max.apply(null, metas.map(m => m.relDrop));
+      const maxRatio = Math.max.apply(null, metas.map(m => m.delta / Math.max(1e-9, m.thr)));
+      let severity;
+      if (type === 'perf_dip') severity = (metas.length >= 3 || maxRel >= 0.65) ? 'high' : (metas.length >= 2 || maxRel >= 0.45) ? 'med' : 'low';
+      else if (type === 'thermal_spike') severity = maxRatio >= 1.8 ? 'high' : maxRatio >= 1.2 ? 'med' : 'low';
+      else severity = maxRel >= 0.65 ? 'high' : maxRel >= 0.35 ? 'med' : 'low';
+      const color = type === 'thermal_spike' ? '#ff9f43' : type === 'bad_sample' ? '#c792ea' : SEV_COLOR[severity];
+      const startIdx = anLowerBoundIdx(T, start);
+      const endIdx = Math.max(startIdx, anLowerBoundIdx(T, end - 1e-6));
+      const ev = {
+        id: 'ev' + (++eid), type, title: TYPE_LABEL[type], severity, color,
+        start, end, dur: Math.max(dt, end - start), startIdx, endIdx,
+        metrics: metas.map(m => ({
+          key: m.key, label: m.label, unit: m.unit, decimals: m.decimals, direction: m.kind === 'drop' ? 'down' : 'up',
+          base: m.base, value: m.value, delta: m.delta, rel: m.relDrop, idx: m.exIdx, thr: m.thr
+        }))
+      };
+      ev.summary = ev.metrics.map(anFmtDelta).join(' · ');
+      out.events.push(ev);
+    }
+
+    // bad samples: implausible readings that would skew baselines/charts
+    const badFlag = new Array(N);
+    for (let i = 0; i < N; i++) {
+      const list = [];
+      const fi = colIdx.fps;
+      if (fi !== undefined) { const v = S[fi][i]; if (v === v && isFinite(v) && v > 1000) list.push({ key: 'fps', value: v }); }
+      const fmi = colIdx.frame_ms;
+      if (fmi !== undefined && !list.length) { const v = S[fmi][i]; if (v === v && isFinite(v) && v <= 0) list.push({ key: 'frame_ms', value: v }); }
+      const fni = colIdx.gpu_fan;
+      if (fni !== undefined) { const v = S[fni][i]; if (v === v && isFinite(v) && v > 4000) list.push({ key: 'gpu_fan', value: v }); }
+      if (list.length) badFlag[i] = list;
+    }
+    let bi = 0;
+    while (bi < N) {
+      if (!badFlag[bi]) { bi++; continue; }
+      let s = bi; while (bi < N && badFlag[bi]) bi++; const e = bi - 1;
+      if (T[s] < T0 + EDGE_MS || T[e] > T1 - EDGE_MS) continue;
+      const keys = new Map();
+      for (let j = s; j <= e; j++) for (const b of badFlag[j]) { if (!keys.has(b.key)) keys.set(b.key, { key: b.key, value: b.value, idx: j }); }
+      const metrics = Array.from(keys.values()).sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key)).map(m => {
+        const meta = colMeta(m.key);
+        return { key: m.key, label: meta.label, unit: meta.unit, decimals: meta.decimals, direction: 'bad', base: NaN, value: m.value, delta: NaN, rel: NaN, idx: m.idx, thr: NaN };
+      });
+      const ev = {
+        id: 'ev' + (++eid), type: 'bad_sample', title: TYPE_LABEL.bad_sample, severity: 'low', color: '#c792ea',
+        start: T[s], end: T[e] + dt, dur: Math.max(dt, T[e] + dt - T[s]), startIdx: s, endIdx: e, metrics
+      };
+      ev.summary = metrics.map(anFmtDelta).join(' · ');
+      out.events.push(ev);
+    }
+    out.events.sort((a, b) => a.start - b.start);
+    out.counts.total = out.events.length;
+    for (const ev of out.events) out.counts[ev.severity]++;
+    return out;
+  }
+  const rgba = (hex, a) => {
+    if (typeof hex !== 'string' || hex[0] !== '#' || hex.length < 7) return 'rgba(255,92,77,' + a + ')';
+    const n = parseInt(hex.slice(1, 7), 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  };
+
+  // ---------- brand + header ----------
+  if (!/^https?:$/.test(location.protocol)) {
+    $('brandLink').removeAttribute('href');
+    $('brandLink').style.cursor = 'default';
+    $('brandLink').title = 'Pols run report';
+  }
+  if (run.label) $('runLabel').textContent = run.label;
+  document.title = 'Pols · ' + (run.label || 'Run');
+  $('srcBadge').textContent = run.source === 'amd-adrenalin' ? 'Adrenalin log' : 'Pols poller';
+  const startD = run.startedAt ? new Date(run.startedAt) : null;
+  const metaBits = [];
+  if (startD && !isNaN(startD)) metaBits.push(startD.toLocaleString());
+  if (run.durationMs) metaBits.push('duration ' + fmtDur(run.durationMs));
+  if (run.gpu) metaBits.push(run.gpu);
+  if (run.sampler && run.sampler.rateHz) metaBits.push(run.sampler.rateHz + ' Hz');
+  else if (run.sampler && run.sampler.intervalMs) metaBits.push(run.sampler.intervalMs + ' ms sampling');
+  metaBits.push(N.toLocaleString() + ' samples');
+  $('runMeta').textContent = metaBits.join(' · ');
+
+  // ---------- condensed metrics header strip ----------
+  const GROUP_COLOR = {
+    framerate: '#5ec8ff', gpu: '#ff6b5e', thermals: '#ff9f43',
+    memory: '#4dd0e1', cpu: '#a3e635', run: '#9aa8c2'
+  };
+  (function summary() {
+    const hero = [], more = [];
+    const push = (arr, group, label, value, unit, sub, title) => arr.push({ group, label, value, unit, sub, title });
+    const st = run.stats || {};
+    const fps = colByKey('fps');
+
+    // headline: FPS, temperatures, utilization
+    let fpsAvg = null, fpsAvgSub = '';
+    if (isFinite(st.fpsAvgFrames)) { fpsAvg = fmtNum(st.fpsAvgFrames, 1); fpsAvgSub = 'from ' + fmtNum(st.frameCount, 0) + ' frame times'; }
+    else if (fps) {
+      const v = valid(fps.data).filter(x => x > 0);
+      if (v.length) { fpsAvg = fmtNum(avg(v), 1); fpsAvgSub = 'sampled'; }
+    }
+    let fps1 = null, fps1Sub = '';
+    if (isFinite(st.fps1Low)) { fps1 = fmtNum(st.fps1Low, 1); fps1Sub = 'frame-time p99 ' + fmtNum(st.frameP99Ms, 2) + ' ms'; }
+    else if (fps) { const low = pctLow(fps.data, 0.01); if (isFinite(low)) { fps1 = fmtNum(low, 1); fps1Sub = 'lowest 1% of FPS samples'; } }
+    if (fpsAvg !== null) push(hero, 'framerate', 'Avg FPS', fpsAvg, 'FPS', fps1 !== null ? '1% low ' + fps1 + ' FPS' : fpsAvgSub, 'Average FPS · ' + fpsAvgSub + (fps1 !== null ? ' · 1% low ' + fps1 + ' FPS (' + fps1Sub + ')' : ''));
+    else if (fps1 !== null) push(hero, 'framerate', '1% Low', fps1, 'FPS', fps1Sub);
+
+    const gt = colByKey('gpu_temp'), gh = colByKey('gpu_hotspot');
+    const gtV = gt ? valid(gt.data) : [], ghV = gh ? valid(gh.data) : [];
+    if (gtV.length) {
+      const subParts = ['avg ' + fmtNum(avg(gtV), 1) + '°C'];
+      if (ghV.length) subParts.push('hotspot ' + fmtNum(max(ghV), 0) + '°C');
+      push(hero, 'thermals', 'GPU temp', fmtNum(max(gtV), 0), '°C', subParts.join(' · '),
+        'Peak GPU temperature · avg ' + fmtNum(avg(gtV), 1) + '°C' + (ghV.length ? ' · hotspot peak ' + fmtNum(max(ghV), 0) + '°C (avg ' + fmtNum(avg(ghV), 1) + '°C)' : ''));
+    } else if (ghV.length) {
+      push(hero, 'thermals', 'GPU hotspot', fmtNum(max(ghV), 0), '°C', 'avg ' + fmtNum(avg(ghV), 1) + ' °C');
+    }
+
+    const gu = colByKey('gpu_usage');
+    if (gu) { const v = valid(gu.data); if (v.length) push(hero, 'gpu', 'GPU util', fmtNum(avg(v), 1), '%', 'peak ' + fmtNum(max(v), 0) + '%', 'Average GPU utilization · peak ' + fmtNum(max(v), 0) + '%'); }
+    const cu = colByKey('cpu_usage');
+    if (cu) { const v = valid(cu.data); if (v.length) push(hero, 'cpu', 'CPU util', fmtNum(avg(v), 1), '%', 'peak ' + fmtNum(max(v), 0) + '%', 'Average CPU utilization · peak ' + fmtNum(max(v), 0) + '%'); }
+
+    // secondary line: everything else, smaller
+    if (isFinite(st.fps01Low)) push(more, 'framerate', '0.1% Low', fmtNum(st.fps01Low, 1), 'FPS', 'p99.9 ' + fmtNum(st.frameP999Ms, 2) + ' ms');
+    else if (fps) { const low = pctLow(fps.data, 0.001); if (isFinite(low)) push(more, 'framerate', '0.1% Low', fmtNum(low, 1), 'FPS', 'lowest 0.1%'); }
+    const frame = colByKey('frametime') || colByKey('frame_ms');
+    if (frame) {
+      const v = valid(frame.data).filter(x => x > 0).sort((a, b) => a - b);
+      if (v.length) push(more, 'framerate', 'Frame time', fmtNum(avg(v), 2), 'ms', 'p99 ' + fmtNum(v[Math.min(v.length - 1, Math.floor(v.length * 0.99))], 2) + ' ms', 'Average frame time');
+    }
+    const gp = colByKey('gpu_power');
+    if (gp) { const v = valid(gp.data); if (v.length) push(more, 'gpu', 'GPU power', fmtNum(avg(v), 0), 'W', 'peak ' + fmtNum(max(v), 0) + ' W'); }
+    const gf = colByKey('gpu_fan');
+    if (gf) { const v = valid(gf.data); if (v.length) push(more, 'thermals', 'Fan peak', fmtNum(max(v), 0), 'RPM', 'avg ' + fmtNum(avg(v), 0) + ' RPM'); }
+    const gv = colByKey('gpu_vram');
+    if (gv) {
+      const v = valid(gv.data);
+      if (v.length) { const peak = max(v), tot = run.gpuVramTotalMB || 0; push(more, 'memory', 'Peak VRAM', fmtNum(peak, 0), 'MB', tot ? fmtNum(peak / tot * 100, 0) + '% of ' + fmtNum(tot, 0) + ' MB' : ''); }
+    }
+    const rp = colByKey('ram_pct');
+    if (rp) { const v = valid(rp.data); if (v.length) push(more, 'cpu', 'System RAM', fmtNum(avg(v), 1), '%', 'peak ' + fmtNum(max(v), 1) + '%'); }
+    if (run.durationMs) push(more, 'run', 'Duration', fmtDur(run.durationMs), '', N.toLocaleString() + ' samples');
+
+    if (hero.length) {
+      const heroEl = el('div', 'summary-hero');
+      hero.forEach(it => {
+        const cell = el('div', 'shero');
+        cell.style.setProperty('--gc', GROUP_COLOR[it.group] || '#90a0bb');
+        cell.appendChild(el('div', 'shk', it.label));
+        const v = el('div', 'shv', it.value);
+        if (it.unit) { const u = el('small', '', it.unit); v.appendChild(u); }
+        cell.appendChild(v);
+        if (it.sub) cell.appendChild(el('div', 'shs', it.sub));
+        cell.title = it.title || (it.label + ' ' + it.value + (it.unit ? ' ' + it.unit : ''));
+        heroEl.appendChild(cell);
+      });
+      $('summary').appendChild(heroEl);
+    }
+    if (more.length) {
+      const moreEl = el('div', 'summary-more');
+      more.forEach(it => {
+        const item = el('span', 'smitem');
+        const dot = el('span', 'dot'); dot.style.background = GROUP_COLOR[it.group] || '#9aa8c2'; item.appendChild(dot);
+        item.appendChild(el('span', 'smk', it.label));
+        const v = el('span', 'smv', it.value);
+        if (it.unit) { const u = el('small', '', it.unit); v.appendChild(u); }
+        item.appendChild(v);
+        if (it.sub) item.appendChild(el('span', 'sms', it.sub));
+        item.title = it.title || [it.label, it.value + (it.unit ? ' ' + it.unit : ''), it.sub || ''].filter(Boolean).join(' ');
+        moreEl.appendChild(item);
+      });
+      $('summary').appendChild(moreEl);
+    }
+  })();
+
+  // ---------- charts ----------
+  const charts = [];
+  const chartByTitle = new Map();
+  cols.forEach((c, ci) => {
+    let any = false;
+    for (let i = 0; i < N; i++) { const v = S[ci][i]; if (v === v && isFinite(v)) { any = true; break; } }
+    if (!any) return;
+    const title = c.chart || c.group || 'Metrics';
+    let ch = chartByTitle.get(title);
+    if (!ch) { ch = { title, unit: c.unit || '', series: [], wide: false, local: null, selected: false, anomalies: [] }; chartByTitle.set(title, ch); charts.push(ch); }
+    ch.series.push({
+      key: c.key, label: c.label || c.key, unit: c.unit || '', decimals: c.decimals,
+      color: c.color || PALETTE[ci % PALETTE.length], data: S[ci], visible: true, ci
+    });
+  });
+  if (!N || !charts.length) {
+    $('empty').hidden = false;
+    $('summary').style.display = 'none';
+    $('tlSub').textContent = '';
+    $('rangeReadout').textContent = '–';
+    $('tlHint').textContent = '';
+    document.querySelector('.timeline').style.display = 'none';
+    return;
+  }
+
+  const T0 = T[0], T1 = T[N - 1], SPAN_ALL = Math.max(1, T1 - T0);
+  const MIN_SPAN = Math.max(200, SPAN_ALL / 2000);
+  const state = {
+    global: { a: T0, b: T1 },
+    selected: null,
+    hoverT: null, hoverChart: null, hoverIndex: -1,
+    drag: null,
+    focusedEvent: null
+  };
+  const viewOf = ch => ch.local || state.global;
+
+  const lowerBound = t => { let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; } return lo; };
+  const nearestIndex = t => {
+    let i = lowerBound(t);
+    if (i <= 0) return 0;
+    if (i >= N) return N - 1;
+    return (T[i] - t < t - T[i - 1]) ? i : i - 1;
+  };
+  const niceStep = (range, target) => {
+    if (!(range > 0)) return 1;
+    const raw = range / Math.max(1, target);
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    const step = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+    return step * mag;
+  };
+  const tooltip = $('tooltip');
+  let tooltipOwner = null; // 'chart' | 'timeline' | null
+
+  function syncUI() {
+    charts.forEach(ch => {
+      const isSel = state.selected === ch;
+      ch.selected = isSel;
+      ch.card.classList.toggle('selected', isSel);
+      ch.adjustBtn.setAttribute('aria-pressed', isSel ? 'true' : 'false');
+      ch.adjustBtn.textContent = isSel ? 'Adjusting' : 'Adjust';
+      ch.rangeEl.hidden = !ch.local;
+      if (ch.local) ch.rangeEl.textContent = 'custom ' + fmtT(ch.local.a - T0, true) + ' → ' + fmtT(ch.local.b - T0, true);
+      ch.useGlobalBtn.hidden = !ch.local;
+    });
+    const customCount = charts.filter(c => c.local).length;
+    $('tlSub').textContent = 'global · ' + (customCount ? customCount + (customCount === 1 ? ' graph custom' : ' graphs custom') : 'all graphs');
+    const a = state.global.a, b = state.global.b;
+    $('rangeReadout').textContent = fmtT(a - T0, true) + ' → ' + fmtT(b - T0, true) + ' (' + fmtDur(b - a) + ')';
+    const tc = $('tlCanvas');
+    tc.setAttribute('aria-valuemin', '0');
+    tc.setAttribute('aria-valuemax', String(Math.round(SPAN_ALL)));
+    tc.setAttribute('aria-valuenow', String(Math.round(a - T0)));
+    tc.setAttribute('aria-valuetext', 'from ' + fmtT(a - T0, false) + ' to ' + fmtT(b - T0, false) + ', window ' + fmtDur(b - a));
+    if (state.selected) {
+      $('tlHint').innerHTML = 'Adjusting <b>' + escapeHtml(state.selected.title) + '</b> — wheel zooms, drag pans this graph only. Press <b>Esc</b> to release.';
+    } else {
+      $('tlHint').innerHTML = 'Drag the window to pan, drag its edges to zoom. Select a graph’s <b>Adjust</b> button to wheel-zoom or drag that graph only.';
+    }
+  }
+  function redrawAll() { for (const ch of charts) renderChart(ch); drawTimeline(); }
+
+  function setGlobalRange(a, b) {
+    let span = clamp(b - a, MIN_SPAN, SPAN_ALL);
+    a = clamp(a, T0, T1 - span);
+    b = a + span;
+    state.global.a = a; state.global.b = b;
+    syncUI();
+    redrawAll();
+  }
+  function zoomGlobal(factor) {
+    const span = state.global.b - state.global.a;
+    const newSpan = clamp(span * factor, MIN_SPAN, SPAN_ALL);
+    const center = (state.global.a + state.global.b) / 2;
+    setGlobalRange(center - newSpan / 2, center + newSpan / 2);
+  }
+  function shiftGlobal(dt) {
+    setGlobalRange(state.global.a + dt, state.global.b + dt);
+  }
+  function resetAll() {
+    state.global.a = T0; state.global.b = T1;
+    charts.forEach(ch => { ch.local = null; });
+    state.selected = null;
+    state.focusedEvent = null;
+    state.hoverT = null; state.hoverIndex = -1; state.hoverChart = null;
+    tooltip.style.display = 'none'; tooltipOwner = null;
+    markFocusedRow();
+    syncUI();
+    redrawAll();
+  }
+  function selectChart(ch) {
+    state.selected = (state.selected === ch) ? null : ch;
+    syncUI();
+    redrawAll();
+  }
+  // Focus an anomaly event: reset per-graph ranges, zoom the global timeline around it.
+  function focusEvent(ev) {
+    if (!ev) return;
+    charts.forEach(ch => { ch.local = null; });
+    state.selected = null;
+    state.focusedEvent = ev;
+    const mid = (ev.start + ev.end) / 2;
+    const span = clamp(Math.max(ev.dur * 4, 8000), MIN_SPAN, SPAN_ALL);
+    let a = mid - span / 2, b = mid + span / 2;
+    if (a < T0) { a = T0; b = T0 + span; }
+    if (b > T1) { b = T1; a = T1 - span; }
+    state.global.a = a; state.global.b = b;
+    markFocusedRow();
+    syncUI();
+    redrawAll();
+  }
+
+  // ---------- chart construction ----------
+  function makeChart(ch) {
+    const card = el('div', 'chart' + (ch.series.length > 2 ? ' wide' : ''));
+    const head = el('div', 'chead');
+    const titleRow = el('div', 'ctitlerow');
+    titleRow.appendChild(el('span', 'ctitle', ch.title));
+    const units = Array.from(new Set(ch.series.map(s => s.unit).filter(Boolean)));
+    if (units.length) titleRow.appendChild(el('span', 'cunit', units.join(' / ')));
+    ch.badgeEl = el('button', 'cbadge', '⚠ ' + ch.anomalies.length);
+    ch.badgeEl.type = 'button';
+    ch.badgeEl.hidden = !ch.anomalies.length;
+    ch.badgeEl.style.setProperty('--bc', ch.badgeColor || '#ff5c4d');
+    ch.badgeEl.title = 'Anomalies in this graph — click to focus the first one';
+    ch.badgeEl.setAttribute('aria-label', ch.anomalies.length + ' anomalies in ' + ch.title);
+    ch.badgeEl.addEventListener('click', e => { e.stopPropagation(); if (ch.anomalies.length) focusEvent(ch.anomalies[0]); });
+    titleRow.appendChild(ch.badgeEl);
+    ch.rangeEl = el('span', 'crange'); ch.rangeEl.hidden = true;
+    ch.useGlobalBtn = el('button', 'useglobal', 'Use global'); ch.useGlobalBtn.type = 'button'; ch.useGlobalBtn.hidden = true;
+    ch.useGlobalBtn.title = 'Return this graph to the global timeline';
+    ch.useGlobalBtn.addEventListener('click', e => { e.stopPropagation(); ch.local = null; syncUI(); redrawAll(); });
+    titleRow.appendChild(ch.rangeEl); titleRow.appendChild(ch.useGlobalBtn);
+    head.appendChild(titleRow);
+
+    const right = el('div', 'chead-right');
+    const legend = el('div', 'legend');
+    ch.series.forEach(s => {
+      const chip = el('button', 'chip'); chip.type = 'button';
+      const dot = el('span', 'dot'); dot.style.background = s.color;
+      chip.appendChild(dot); chip.appendChild(document.createTextNode(s.label));
+      chip.title = 'Toggle series';
+      chip.addEventListener('click', () => { s.visible = !s.visible; chip.classList.toggle('off', !s.visible); renderChart(ch); });
+      legend.appendChild(chip);
+    });
+    right.appendChild(legend);
+    ch.adjustBtn = el('button', 'adjustbtn', 'Adjust'); ch.adjustBtn.type = 'button';
+    ch.adjustBtn.setAttribute('aria-pressed', 'false');
+    ch.adjustBtn.title = 'Select this graph to wheel-zoom or drag its own timeline';
+    ch.adjustBtn.addEventListener('click', () => selectChart(ch));
+    right.appendChild(ch.adjustBtn);
+    head.appendChild(right);
+    card.appendChild(head);
+
+    const wrap = el('div', 'cwrap');
+    const canvas = document.createElement('canvas');
+    wrap.appendChild(canvas); card.appendChild(wrap);
+    ch.card = card; ch.canvas = canvas; ch.ctx = canvas.getContext('2d'); ch.w = 0; ch.h = 0; ch.plotW = 0; ch.plotH = 0;
+    $('charts').appendChild(card);
+    bindChartEvents(ch);
+    ch.ro = new ResizeObserver(() => { sizeChart(ch); renderChart(ch); });
+    ch.ro.observe(wrap);
+  }
+
+  function sizeChart(ch) {
+    const r = ch.canvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    ch.w = Math.max(50, Math.floor(r.width)); ch.h = Math.max(50, Math.floor(r.height));
+    const pw = Math.max(10, Math.round(ch.w * dpr)), ph = Math.max(10, Math.round(ch.h * dpr));
+    if (ch.canvas.width !== pw || ch.canvas.height !== ph) { ch.canvas.width = pw; ch.canvas.height = ph; }
+    ch.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function renderChart(ch) {
+    if (!ch.w) sizeChart(ch);
+    const ctx = ch.ctx, W = ch.w, H = ch.h;
+    const mL = 56, mR = 14, mT = 10, mB = 24;
+    const plotW = Math.max(1, W - mL - mR), plotH = Math.max(1, H - mT - mB);
+    ch.plotW = plotW; ch.plotH = plotH;
+    ctx.clearRect(0, 0, W, H);
+    const view = viewOf(ch), a = view.a, b = view.b, span = Math.max(1, b - a);
+    const iA = Math.max(0, lowerBound(a) - 1), iB = Math.min(N - 1, lowerBound(b) + 1);
+    let ymin = Infinity, ymax = -Infinity;
+    for (let si = 0; si < ch.series.length; si++) {
+      const s = ch.series[si]; if (!s.visible) continue;
+      const arr = s.data;
+      for (let i = iA; i <= iB; i++) { const v = arr[i]; if (v === v && isFinite(v)) { if (v < ymin) ymin = v; if (v > ymax) ymax = v; } }
+    }
+    const rawMin = ymin, rawMax = ymax;
+    if (!isFinite(ymin)) { ymin = 0; ymax = 1; }
+    if (ymin === ymax) { const pad = Math.abs(ymin) > 1e-9 ? Math.abs(ymin) * 0.05 : 1; ymin -= pad; ymax += pad; }
+    else { const pad = (ymax - ymin) * 0.07; ymin -= pad; ymax += pad; }
+    if (isFinite(rawMin) && rawMin >= 0 && ymin < 0) ymin = 0;
+    if (isFinite(rawMax) && rawMax <= 0 && ymax > 0) ymax = 0;
+    const ySpan = Math.max(1e-9, ymax - ymin);
+    const X = t => mL + (t - a) / span * plotW;
+    const Y = v => mT + (1 - (v - ymin) / ySpan) * plotH;
+
+    // anomaly highlight bands (behind grid + series)
+    if (ch.anomalies.length) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(mL, mT, plotW, plotH); ctx.clip();
+      for (const ev of ch.anomalies) {
+        if (ev.end < a || ev.start > b) continue;
+        const es = Math.max(ev.start, a), ee = Math.min(ev.end, b);
+        let x0 = X(es), x1 = X(ee);
+        if (x1 - x0 < 3) { const c = (x0 + x1) / 2; x0 = c - 1.5; x1 = c + 1.5; }
+        const focused = state.focusedEvent === ev;
+        const narrow = (x1 - x0) < 7;
+        ctx.fillStyle = rgba(ev.color, focused ? 0.30 : narrow ? 0.38 : 0.13);
+        ctx.fillRect(x0, mT, Math.max(1, x1 - x0), plotH);
+        if (!narrow) {
+          ctx.strokeStyle = rgba(ev.color, focused ? 0.95 : 0.55);
+          ctx.lineWidth = focused ? 1.5 : 1;
+          ctx.beginPath(); ctx.moveTo(Math.round(x0) + 0.5, mT); ctx.lineTo(Math.round(x0) + 0.5, mT + plotH); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(Math.round(x1) - 0.5, mT); ctx.lineTo(Math.round(x1) - 0.5, mT + plotH); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    ctx.lineWidth = 1;
+    ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const ystep = niceStep(ySpan, 4);
+    const yfirst = Math.ceil(ymin / ystep) * ystep;
+    ctx.strokeStyle = 'rgba(255,255,255,.055)';
+    ctx.fillStyle = 'rgba(160,176,204,.85)';
+    ctx.textAlign = 'right';
+    for (let v = yfirst; v <= ymax + ystep * 1e-6; v += ystep) {
+      const y = Math.round(Y(v)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(mL, y); ctx.lineTo(W - mR, y); ctx.stroke();
+      ctx.fillText(fmtNum(v, ystep < 1 ? 2 : ystep < 10 ? 1 : 0), mL - 7, y);
+    }
+    const relStep = niceStep(span, Math.max(3, Math.floor(plotW / 90)));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.strokeStyle = 'rgba(255,255,255,.04)';
+    const firstTick = Math.ceil((a - T0) / relStep) * relStep + T0;
+    for (let t = firstTick; t <= b + 1e-6; t += relStep) {
+      const x = Math.round(X(t)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, mT); ctx.lineTo(x, H - mB); ctx.stroke();
+      ctx.fillStyle = 'rgba(160,176,204,.8)';
+      ctx.fillText(fmtT(t - T0, relStep < 1000), x, H - mB + 6);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,.09)';
+    ctx.strokeRect(mL + 0.5, mT + 0.5, plotW - 1, plotH - 1);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(mL, mT, plotW, plotH); ctx.clip();
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    for (let si = 0; si < ch.series.length; si++) {
+      const s = ch.series[si]; if (!s.visible) continue;
+      const arr = s.data, col = s.color;
+      const count = iB - iA + 1;
+      ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      if (count <= plotW * 2.2) {
+        let pen = false;
+        for (let i = iA; i <= iB; i++) {
+          const v = arr[i];
+          if (v !== v || !isFinite(v)) { pen = false; continue; }
+          const x = X(T[i]), y = Y(v);
+          if (!pen) { ctx.moveTo(x, y); pen = true; } else ctx.lineTo(x, y);
+        }
+      } else {
+        const buckets = Math.max(1, Math.floor(plotW));
+        const bmin = new Float64Array(buckets).fill(Infinity), bmax = new Float64Array(buckets).fill(-Infinity);
+        for (let i = iA; i <= iB; i++) {
+          const v = arr[i]; if (v !== v || !isFinite(v)) continue;
+          let bi = Math.floor((T[i] - a) / span * buckets); if (bi < 0) bi = 0; else if (bi >= buckets) bi = buckets - 1;
+          if (v < bmin[bi]) bmin[bi] = v; if (v > bmax[bi]) bmax[bi] = v;
+        }
+        let pen = false;
+        for (let bi = 0; bi < buckets; bi++) {
+          if (bmin[bi] === Infinity) { pen = false; continue; }
+          const x = mL + (bi + 0.5) / buckets * plotW;
+          if (!pen) { ctx.moveTo(x, Y(bmax[bi])); pen = true; }
+          ctx.lineTo(x, Y(bmax[bi])); ctx.lineTo(x, Y(bmin[bi]));
+        }
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+
+    // anomaly markers at the extreme sample of each affected series
+    if (ch.anomalies.length) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(mL, mT, plotW, plotH); ctx.clip();
+      for (const ev of ch.anomalies) {
+        if (ev.end < a || ev.start > b) continue;
+        for (const m of ev.metrics) {
+          const s = ch.series.find(q => q.key === m.key);
+          if (!s || !s.visible) continue;
+          const ti = m.idx; if (ti < 0 || ti >= N) continue;
+          const t = T[ti]; if (t < a || t > b) continue;
+          const v = s.data[ti]; if (!(v === v && isFinite(v))) continue;
+          ctx.beginPath(); ctx.arc(X(t), Y(v), 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#0b0e14'; ctx.fill();
+          ctx.lineWidth = 1.8; ctx.strokeStyle = ev.color; ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    if (state.hoverT !== null && state.hoverT >= a && state.hoverT <= b) {
+      const x = Math.round(X(state.hoverT)) + 0.5;
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(x, mT); ctx.lineTo(x, H - mB); ctx.stroke(); ctx.restore();
+      const idx = state.hoverIndex;
+      if (idx >= 0 && idx < N && T[idx] >= a && T[idx] <= b) {
+        for (const s of ch.series) {
+          if (!s.visible) continue;
+          const v = s.data[idx]; if (v !== v || !isFinite(v)) continue;
+          ctx.beginPath(); ctx.fillStyle = s.color; ctx.arc(X(T[idx]), Y(v), 3.2, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#0b0e14'; ctx.lineWidth = 1.5; ctx.stroke();
+        }
+      }
+    }
+    if (state.hoverChart === ch && state.hoverIndex >= 0) showTooltip(ch);
+  }
+
+  function showTooltip(ch) {
+    const idx = state.hoverIndex; if (idx < 0 || idx >= N) { tooltip.style.display = 'none'; return; }
+    const t = T[idx];
+    tooltip.innerHTML = '';
+    const head = el('div', 'tt');
+    head.appendChild(el('span', '', '+' + fmtT(t - T0, true) + ' · ' + fmtDur(t - T0)));
+    head.appendChild(el('span', '', wallTime(t)));
+    tooltip.appendChild(head);
+    ch.series.forEach(s => {
+      const row = el('div', 'tr');
+      const dot = el('span', 'dot'); dot.style.background = s.color;
+      row.appendChild(dot);
+      row.appendChild(el('span', 'name', s.label));
+      const v = s.data[idx];
+      row.appendChild(el('span', 'val', (v === v && isFinite(v)) ? fmtNum(v, s.decimals !== undefined ? s.decimals : (s.key === 'fps' ? 1 : undefined)) + (s.unit ? ' ' + s.unit : '') : '—'));
+      tooltip.appendChild(row);
+    });
+    // anomaly callouts covering this sample in this graph
+    const chartKeys = new Set(ch.series.map(s => s.key));
+    (ch.anomalies || []).forEach(ev => {
+      if (idx < ev.startIdx || idx > ev.endIdx) return;
+      tooltip.appendChild(el('div', 'tasep'));
+      const box = el('div', 'ta');
+      const h = el('div', 'tah');
+      const ic = el('span', '', '⚠'); ic.style.color = ev.color;
+      h.appendChild(ic);
+      h.appendChild(el('span', '', ev.title));
+      const durEl = el('span', '', '· ' + anFmtDur(ev.dur));
+      durEl.style.color = '#8290a8'; durEl.style.fontWeight = '400';
+      h.appendChild(durEl);
+      box.appendChild(h);
+      const rel = ev.metrics.filter(m => chartKeys.has(m.key));
+      (rel.length ? rel : ev.metrics).forEach(m => box.appendChild(el('div', 'tad', anFmtDelta(m))));
+      tooltip.appendChild(box);
+    });
+    tooltip.style.display = 'block';
+    tooltipOwner = 'chart';
+  }
+  function positionTooltip(e) {
+    const pad = 14;
+    const r = tooltip.getBoundingClientRect();
+    let x = e.clientX + pad, y = e.clientY + pad;
+    if (x + r.width > window.innerWidth - 8) x = e.clientX - r.width - pad;
+    if (y + r.height > window.innerHeight - 8) y = e.clientY - r.height - pad;
+    tooltip.style.left = Math.max(4, x) + 'px';
+    tooltip.style.top = Math.max(4, y) + 'px';
+  }
+  function clearHover() { state.hoverT = null; state.hoverIndex = -1; state.hoverChart = null; tooltip.style.display = 'none'; tooltipOwner = null; redrawAll(); }
+
+  // ---------- chart pointer events ----------
+  function chartGeometry(ch) {
+    const mL = 56, mR = 14;
+    return { mL, mR, plotW: Math.max(1, ch.w - mL - mR) };
+  }
+  function tFromEvent(ch, e) {
+    const r = ch.canvas.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const { mL, plotW } = chartGeometry(ch);
+    const view = viewOf(ch);
+    return view.a + clamp((x - mL) / plotW, 0, 1) * (view.b - view.a);
+  }
+
+  function bindChartEvents(ch) {
+    const cv = ch.canvas;
+    cv.addEventListener('mousemove', e => {
+      if (state.drag && state.drag.ch === ch) return;
+      const r = cv.getBoundingClientRect();
+      const x = e.clientX - r.left, { mL } = chartGeometry(ch);
+      if (x < mL - 4 || x > ch.w - 14 + 4) { clearHover(); return; }
+      const t = tFromEvent(ch, e);
+      state.hoverT = t; state.hoverIndex = nearestIndex(t); state.hoverChart = ch;
+      redrawAll();
+      positionTooltip(e);
+    });
+    cv.addEventListener('mouseleave', () => { if (!state.drag) clearHover(); });
+    cv.addEventListener('mousedown', e => {
+      if (e.button !== 0 || !ch.selected) return;
+      e.preventDefault();
+      const view = viewOf(ch);
+      state.drag = { ch, x: e.clientX, startA: view.a, span: view.b - view.a, plotW: chartGeometry(ch).plotW, moved: false };
+      tooltip.style.display = 'none';
+    });
+    cv.addEventListener('wheel', e => {
+      if (!ch.selected) return; // page scrolls normally unless this graph was explicitly selected
+      e.preventDefault();
+      const view = viewOf(ch);
+      if (!ch.local) ch.local = { a: view.a, b: view.b };
+      const { mL, plotW } = chartGeometry(ch);
+      const r = cv.getBoundingClientRect();
+      const frac = clamp((e.clientX - r.left - mL) / plotW, 0, 1);
+      const t = ch.local.a + frac * (ch.local.b - ch.local.a);
+      const factor = Math.exp(e.deltaY * 0.0015);
+      const span = clamp((ch.local.b - ch.local.a) * factor, MIN_SPAN, SPAN_ALL);
+      let na = clamp(t - frac * span, T0, T1 - span), nb = na + span;
+      ch.local = { a: na, b: nb };
+      syncUI();
+      const t2 = tFromEvent(ch, e);
+      state.hoverT = t2; state.hoverIndex = nearestIndex(t2); state.hoverChart = ch;
+      redrawAll();
+      positionTooltip(e);
+    }, { passive: false });
+    cv.addEventListener('dblclick', () => {
+      if (!ch.selected || !ch.local) return;
+      ch.local = null; syncUI(); redrawAll();
+    });
+  }
+
+  window.addEventListener('mousemove', e => {
+    const d = state.drag; if (!d) return;
+    const dx = e.clientX - d.x;
+    if (!d.moved && Math.abs(dx) < 2) return;
+    d.moved = true;
+    const dt = -dx / d.plotW * d.span;
+    const na = clamp(d.startA + dt, T0, T1 - d.span);
+    d.ch.local = { a: na, b: na + d.span };
+    syncUI();
+    redrawAll();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!state.drag) return;
+    state.drag = null;
+    charts.forEach(c => { c.canvas.style.cursor = ''; });
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (state.hoverT !== null) clearHover();
+      if (state.selected) { state.selected = null; syncUI(); redrawAll(); }
+    }
+  });
+
+  // ---------- global timeline tool ----------
+  const tlCanvas = $('tlCanvas');
+  const tlCtx = tlCanvas.getContext('2d');
+  let tlW = 0, tlH = 0;
+  const TL = { mL: 8, mR: 8, mT: 10, mB: 18 };
+  let tlSpark = null;
+  (function pickSpark() {
+    const order = ['fps', 'gpu_usage', 'frametime', 'gpu_temp', 'gpu_power'];
+    for (const key of order) {
+      const ci = colIndexByKey[key];
+      if (ci !== undefined) {
+        let any = false;
+        for (let i = 0; i < N; i++) { const v = S[ci][i]; if (v === v && isFinite(v)) { any = true; break; } }
+        if (any) { tlSpark = S[ci]; return; }
+      }
+    }
+    tlSpark = S.find(a => { for (let i = 0; i < N; i++) if (a[i] === a[i] && isFinite(a[i])) return true; return false; }) || null;
+  })();
+  const tlX = t => TL.mL + (t - T0) / SPAN_ALL * Math.max(1, tlW - TL.mL - TL.mR);
+  const tlT = x => T0 + clamp((x - TL.mL) / Math.max(1, tlW - TL.mL - TL.mR), 0, 1) * SPAN_ALL;
+
+  function sizeTimeline() {
+    const r = tlCanvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    tlW = Math.max(80, Math.floor(r.width)); tlH = Math.max(40, Math.floor(r.height));
+    const pw = Math.max(10, Math.round(tlW * dpr)), ph = Math.max(10, Math.round(tlH * dpr));
+    if (tlCanvas.width !== pw || tlCanvas.height !== ph) { tlCanvas.width = pw; tlCanvas.height = ph; }
+    tlCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function drawTimeline() {
+    if (!tlW) sizeTimeline();
+    const ctx = tlCtx, W = tlW, H = tlH;
+    const y0 = TL.mT, y1 = Math.max(y0 + 8, H - TL.mB);
+    ctx.clearRect(0, 0, W, H);
+    // background track
+    ctx.fillStyle = 'rgba(255,255,255,.022)';
+    ctx.fillRect(TL.mL, y0, W - TL.mL - TL.mR, y1 - y0);
+    // sparkline of full run
+    if (tlSpark) {
+      let vmin = Infinity, vmax = -Infinity;
+      for (let i = 0; i < N; i++) { const v = tlSpark[i]; if (v === v && isFinite(v)) { if (v < vmin) vmin = v; if (v > vmax) vmax = v; } }
+      if (!isFinite(vmin)) { vmin = 0; vmax = 1; }
+      if (vmin === vmax) { vmax = vmin + 1; }
+      const plotW = Math.max(1, W - TL.mL - TL.mR);
+      const Y = v => y0 + 3 + (1 - (v - vmin) / (vmax - vmin)) * (y1 - y0 - 6);
+      ctx.strokeStyle = 'rgba(94,200,255,.62)'; ctx.lineWidth = 1.25; ctx.lineJoin = 'round'; ctx.beginPath();
+      if (N <= plotW * 2) {
+        let pen = false;
+        for (let i = 0; i < N; i++) {
+          const v = tlSpark[i];
+          if (v !== v || !isFinite(v)) { pen = false; continue; }
+          const x = TL.mL + (T[i] - T0) / SPAN_ALL * plotW, y = Y(v);
+          if (!pen) { ctx.moveTo(x, y); pen = true; } else { ctx.lineTo(x, y); }
+        }
+      } else {
+        const buckets = Math.max(1, Math.floor(plotW));
+        const bmin = new Float64Array(buckets).fill(Infinity), bmax = new Float64Array(buckets).fill(-Infinity);
+        for (let i = 0; i < N; i++) {
+          const v = tlSpark[i]; if (v !== v || !isFinite(v)) continue;
+          let bi = Math.floor((T[i] - T0) / SPAN_ALL * buckets); if (bi < 0) bi = 0; else if (bi >= buckets) bi = buckets - 1;
+          if (v < bmin[bi]) bmin[bi] = v; if (v > bmax[bi]) bmax[bi] = v;
+        }
+        let pen = false;
+        for (let bi = 0; bi < buckets; bi++) {
+          if (bmin[bi] === Infinity) { pen = false; continue; }
+          const x = TL.mL + (bi + 0.5) / buckets * plotW;
+          if (!pen) { ctx.moveTo(x, Y(bmax[bi])); pen = true; }
+          ctx.lineTo(x, Y(bmax[bi])); ctx.lineTo(x, Y(bmin[bi]));
+        }
+      }
+      ctx.stroke();
+    }
+    const xa = tlX(state.global.a), xb = tlX(state.global.b);
+    // dim outside selection
+    ctx.fillStyle = 'rgba(8,10,15,.72)';
+    ctx.fillRect(TL.mL, y0, Math.max(0, xa - TL.mL), y1 - y0);
+    ctx.fillRect(xb, y0, Math.max(0, W - TL.mR - xb), y1 - y0);
+    // selection tint
+    ctx.fillStyle = 'rgba(94,200,255,.07)';
+    ctx.fillRect(xa, y0, Math.max(1, xb - xa), y1 - y0);
+    // anomaly ticks across the full range
+    for (const ev of anomalies.events) {
+      const x = Math.round(tlX((ev.start + ev.end) / 2)) + 0.5;
+      const active = ev === tlHoverEv || ev === state.focusedEvent;
+      ctx.strokeStyle = ev.color;
+      ctx.globalAlpha = active ? 1 : (ev.severity === 'high' ? 0.72 : 0.52);
+      ctx.lineWidth = active ? 2.4 : (ev.severity === 'high' ? 1.35 : 1);
+      ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // selection edges
+    ctx.strokeStyle = 'rgba(232,237,247,.75)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(Math.round(xa) + 0.5, y0); ctx.lineTo(Math.round(xa) + 0.5, y1); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(Math.round(xb) + 0.5, y0); ctx.lineTo(Math.round(xb) + 0.5, y1); ctx.stroke();
+    // handles
+    const hh = y1 - y0 + 4, hy = y0 - 2;
+    const drawHandle = x => {
+      const w = 5, hx = clamp(x - w / 2, TL.mL - 2, W - TL.mR - w + 2);
+      ctx.fillStyle = '#ff5c4d';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(hx, hy, w, hh, 2.5); else ctx.rect(hx, hy, w, hh);
+      ctx.fill();
+    };
+    drawHandle(xa); drawHandle(xb);
+    // end labels
+    ctx.font = '10px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(160,176,204,.78)'; ctx.textBaseline = 'top';
+    ctx.textAlign = 'left'; ctx.fillText('00:00', TL.mL, y1 + 5);
+    ctx.textAlign = 'right'; ctx.fillText(fmtT(SPAN_ALL, false), W - TL.mR, y1 + 5);
+  }
+
+  let tlDragState = null;
+  let tlHoverEv = null;
+  function tlEventAt(x) {
+    let best = null, bd = 6;
+    for (const ev of anomalies.events) {
+      const d = Math.abs(x - tlX((ev.start + ev.end) / 2));
+      if (d <= bd) { bd = d; best = ev; }
+    }
+    return best;
+  }
+  function showTimelineEventTip(ev) {
+    tooltip.innerHTML = '';
+    const head = el('div', 'tt');
+    head.appendChild(el('span', '', '+' + fmtT(ev.start - T0, true) + ' · ' + anFmtDur(ev.dur)));
+    head.appendChild(el('span', '', 'click to focus'));
+    tooltip.appendChild(head);
+    const box = el('div', 'ta');
+    const h = el('div', 'tah');
+    const ic = el('span', '', '⚠'); ic.style.color = ev.color;
+    h.appendChild(ic); h.appendChild(el('span', '', ev.title));
+    box.appendChild(h);
+    ev.metrics.forEach(m => box.appendChild(el('div', 'tad', anFmtDelta(m))));
+    tooltip.appendChild(box);
+    tooltip.style.display = 'block';
+    tooltipOwner = 'timeline';
+  }
+  function hideTimelineTip() {
+    if (tlHoverEv) { tlHoverEv = null; drawTimeline(); }
+    if (tooltipOwner === 'timeline') { tooltip.style.display = 'none'; tooltipOwner = null; }
+  }
+  function tlHit(x) {
+    const xa = tlX(state.global.a), xb = tlX(state.global.b);
+    if (Math.abs(x - xa) <= 9) return 'left';
+    if (Math.abs(x - xb) <= 9) return 'right';
+    if (tlEventAt(x)) return 'event';
+    if (x > xa && x < xb) return 'move';
+    return 'jump';
+  }
+  function tlCursor(mode) { return mode === 'left' || mode === 'right' ? 'ew-resize' : mode === 'move' ? 'grab' : mode === 'event' ? 'pointer' : 'crosshair'; }
+  function tlPointerX(e) { const r = tlCanvas.getBoundingClientRect(); return e.clientX - r.left; }
+  tlCanvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    tlCanvas.focus({ preventScroll: true });
+    const x = tlPointerX(e);
+    let mode = tlHit(x);
+    if (mode === 'event') {
+      const ev = tlEventAt(x);
+      if (ev) focusEvent(ev);
+      return;
+    }
+    if (tooltipOwner === 'timeline') { tooltip.style.display = 'none'; tooltipOwner = null; }
+    const span = state.global.b - state.global.a;
+    if (mode === 'jump') {
+      const t = tlT(x);
+      const na = clamp(t - span / 2, T0, T1 - span);
+      state.global.a = na; state.global.b = na + span;
+      mode = 'move';
+      syncUI(); redrawAll();
+    }
+    tlDragState = { mode, startX: x, startA: state.global.a, startB: state.global.b, span };
+    try { tlCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+    tlCanvas.style.cursor = mode === 'move' ? 'grabbing' : tlCursor(mode);
+  });
+  tlCanvas.addEventListener('pointermove', e => {
+    const x = tlPointerX(e);
+    if (!tlDragState) {
+      const mode = tlHit(x);
+      tlCanvas.style.cursor = tlCursor(mode);
+      const ev = mode === 'event' ? tlEventAt(x) : null;
+      if (ev !== tlHoverEv) { tlHoverEv = ev; drawTimeline(); }
+      if (ev) { showTimelineEventTip(ev); positionTooltip(e); }
+      else if (tooltipOwner === 'timeline') { tooltip.style.display = 'none'; tooltipOwner = null; }
+      return;
+    }
+    const d = tlDragState;
+    if (d.mode === 'left') {
+      const t = tlT(x);
+      setGlobalRange(Math.min(t, state.global.b - MIN_SPAN), state.global.b);
+    } else if (d.mode === 'right') {
+      const t = tlT(x);
+      setGlobalRange(state.global.a, Math.max(t, state.global.a + MIN_SPAN));
+    } else {
+      const plotW = Math.max(1, tlW - TL.mL - TL.mR);
+      const dt = (x - d.startX) / plotW * SPAN_ALL;
+      setGlobalRange(d.startA + dt, d.startA + dt + d.span);
+    }
+  });
+  const endTlDrag = e => {
+    if (!tlDragState) return;
+    tlDragState = null;
+    try { tlCanvas.releasePointerCapture(e.pointerId); } catch (err) {}
+    tlCanvas.style.cursor = tlCursor(tlHit(tlPointerX(e)));
+  };
+  tlCanvas.addEventListener('pointerup', endTlDrag);
+  tlCanvas.addEventListener('pointercancel', endTlDrag);
+  tlCanvas.addEventListener('pointerleave', () => {
+    if (tlDragState) return;
+    tlCanvas.style.cursor = '';
+    hideTimelineTip();
+  });
+  tlCanvas.addEventListener('keydown', e => {
+    const span = state.global.b - state.global.a;
+    const step = span * (e.shiftKey ? 0.5 : 0.1);
+    if (e.key === 'ArrowLeft') { shiftGlobal(-step); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { shiftGlobal(step); e.preventDefault(); }
+    else if (e.key === '+' || e.key === '=') { zoomGlobal(0.75); e.preventDefault(); }
+    else if (e.key === '-' || e.key === '_') { zoomGlobal(1 / 0.75); e.preventDefault(); }
+    else if (e.key === 'Home' || e.key === '0') { resetAll(); e.preventDefault(); }
+  });
+  $('tlIn').addEventListener('click', () => zoomGlobal(0.72));
+  $('tlOut').addEventListener('click', () => zoomGlobal(1 / 0.72));
+  $('tlReset').addEventListener('click', resetAll);
+
+  const tlRO = new ResizeObserver(() => { sizeTimeline(); drawTimeline(); });
+  tlRO.observe(tlCanvas.parentElement);
+
+  // ---------- anomaly summary + chart annotation ----------
+  const anomalies = detectAnomalies(T, S, cols, run);
+  let anomalyRows = [];
+  function sevLabel(ev) {
+    return ev.severity === 'high' ? 'High' : ev.severity === 'med' ? 'Medium' : (ev.type === 'bad_sample' ? 'Glitch' : 'Low');
+  }
+  function annotateCharts() {
+    const sevRank = { high: 3, med: 2, low: 1 };
+    for (const ch of charts) {
+      const keys = new Set(ch.series.map(s => s.key));
+      ch.anomalies = anomalies.events.filter(ev => ev.metrics.some(m => keys.has(m.key)));
+      let best = null;
+      for (const ev of ch.anomalies) if (!best || sevRank[ev.severity] > sevRank[best.severity]) best = ev;
+      ch.badgeColor = best ? best.color : '#ff5c4d';
+    }
+  }
+  function scrollRowIntoList(tr) {
+    const listEl = $('anList'); if (!listEl || listEl.scrollHeight <= listEl.clientHeight) return;
+    const lr = listEl.getBoundingClientRect(), rr = tr.getBoundingClientRect();
+    const head = 24;
+    if (rr.top < lr.top + head) listEl.scrollTop -= (lr.top + head - rr.top);
+    else if (rr.bottom > lr.bottom) listEl.scrollTop += (rr.bottom - lr.bottom);
+  }
+  function markFocusedRow() {
+    for (const r of anomalyRows) r.tr.classList.toggle('focused', r.ev === state.focusedEvent);
+    if (state.focusedEvent) {
+      const fr = anomalyRows.find(r => r.ev === state.focusedEvent);
+      if (fr) scrollRowIntoList(fr.tr);
+    }
+  }
+  function buildAnomalySection() {
+    const sec = $('anomalies'), events = anomalies.events, c = anomalies.counts;
+    sec.hidden = false;
+    $('anSub').textContent = events.length
+      ? events.length + (events.length === 1 ? ' event' : ' events') + ' · active-stretch gated · click an event to zoom'
+      : 'none flagged · active-stretch gated';
+    const counts = $('anCounts'); counts.innerHTML = '';
+    const sevDefs = [['high', 'High', '#ff5c4d'], ['med', 'Medium', '#ffd166'], ['low', 'Low', '#5ec8ff']];
+    sevDefs.forEach(([k, label, color]) => {
+      if (!c[k]) return;
+      const pill = el('span', 'ancount');
+      const dot = el('span', 'dot'); dot.style.background = color;
+      pill.appendChild(dot); pill.appendChild(document.createTextNode(label + ' ' + c[k]));
+      counts.appendChild(pill);
+    });
+    const types = $('anTypes'); types.innerHTML = '';
+    if (events.length) {
+      const byType = new Map();
+      for (const ev of events) {
+        let t = byType.get(ev.type);
+        if (!t) { t = { type: ev.type, label: ev.title, color: ev.color, count: 0 }; byType.set(ev.type, t); }
+        t.count++;
+      }
+      const order = ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'fps_drop', 'vram_drop', 'fan_anomaly', 'thermal_spike', 'bad_sample', 'gpu_voltage_drop'];
+      Array.from(byType.values()).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).forEach(t => {
+        const s = el('span', 'antype');
+        const dot = el('span', 'dot'); dot.style.background = t.color;
+        s.appendChild(dot); s.appendChild(document.createTextNode(t.label + ' ')); s.appendChild(el('b', '', String(t.count)));
+        types.appendChild(s);
+      });
+    } else {
+      types.hidden = true;
+    }
+    const list = $('anList'); list.innerHTML = '';
+    anomalyRows = [];
+    if (!events.length) {
+      list.appendChild(el('div', 'an-empty', 'No anomalies detected — no isolated active-stretch drops or implausible samples passed the thresholds.'));
+      return;
+    }
+    const table = el('table', 'an-table');
+    const thead = document.createElement('thead'), htr = document.createElement('tr');
+    ['Time', 'Duration', 'Type', 'Signals'].forEach(label => htr.appendChild(el('th', '', label)));
+    thead.appendChild(htr); table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    events.forEach(ev => {
+      const tr = el('tr', 'an-row'); tr.tabIndex = 0;
+      tr.title = 'Focus this event on the timeline';
+      tr.appendChild(el('td', 'an-time', '+' + fmtT(ev.start - T0, true)));
+      tr.appendChild(el('td', 'an-dur', anFmtDur(ev.dur)));
+      const tdType = el('td', 'an-typecell');
+      const tl = el('span', 'an-typelabel');
+      const dot = el('span', 'dot'); dot.style.background = ev.color; tl.appendChild(dot);
+      tl.appendChild(document.createTextNode(ev.title));
+      const sev = el('span', 'an-sev', sevLabel(ev)); sev.style.color = ev.color; tl.appendChild(sev);
+      tdType.appendChild(tl); tr.appendChild(tdType);
+      tr.appendChild(el('td', 'an-signals', ev.summary));
+      tr.addEventListener('click', () => focusEvent(ev));
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusEvent(ev); } });
+      tbody.appendChild(tr);
+      anomalyRows.push({ ev, tr });
+    });
+    table.appendChild(tbody);
+    list.appendChild(table);
+    markFocusedRow();
+  }
+
+  // ---------- init ----------
+  annotateCharts();
+  buildAnomalySection();
+  charts.forEach(makeChart);
+  syncUI();
+  sizeTimeline();
+  charts.forEach(ch => { sizeChart(ch); renderChart(ch); });
+  drawTimeline();
+
+  $('btnJson').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(run)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (run.id || 'pols-run') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+})();
+</script>
+</body>
+</html>

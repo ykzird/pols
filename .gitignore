@@ -1,0 +1,15 @@
+# local build outputs and runtime data
+bin/
+.zig-cache/
+zig-out/
+
+# generated embeds copied from web/ by build.ps1
+src/report.html
+src/index.html
+
+*.obj
+*.log
+
+# recordings / telemetry (keep personal runs out of git)
+*.pols
+*.npf
