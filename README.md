@@ -17,11 +17,11 @@ Built with **Zig 0.14.1** (C-level speed and tiny size, manual Win32/ADLX COM bi
 # terminal 1 — start the local hub (http://127.0.0.1:8787)
 bin\pols.exe serve
 
-# terminal 2 — start recording (ideally before / while Starfield is running)
-bin\pols.exe record --label Starfield --watch Starfield.exe --upload http://127.0.0.1:8787/api/runs
+# terminal 2 — start recording (ideally before / while <Game> is running)
+bin\pols.exe record --label <Game> --watch <Game>.exe --upload http://127.0.0.1:8787/api/runs
 ```
 
-- Stop recording with **F9**, `Ctrl+C`, or let `--watch Starfield.exe` stop it automatically when the game exits.
+- Stop recording with **F9**, `Ctrl+C`, or let `--watch <Game>.exe` stop it automatically when the game exits.
 - `--seconds 60` records for a fixed duration.
 - `--interval 50` sets the sample interval in ms (default 50 ms = 20 Hz; ADLX itself refreshes metrics every 250 ms, timestamps are QPC-stamped).
 - `--upload <url>` (or env `POLS_UPLOAD`) POSTs `metrics.pols` to the hub after the run; the hub also serves the report at `/run/<id>`.
