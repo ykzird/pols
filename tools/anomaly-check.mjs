@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// Regression + inspection harness for the client-side anomaly detector in web/report.html.
+// Regression + validation/benchmark harness for the client-side anomaly detector in web/report.html.
 //
 // Usage:
-//   node tools/anomaly-check.mjs                    run built-in synthetic regression tests
-//   node tools/anomaly-check.mjs --data <dir>       also run the detector over *.pols / *.npf files
-//   node tools/anomaly-check.mjs --data <dir> --json
-//   node tools/anomaly-check.mjs --no-synthetic --data <dir>
+//   node tools/anomaly-check.mjs                              run built-in synthetic regression tests
+//   node tools/anomaly-check.mjs --data <dir>                 run tests + detector over recordings + injection eval
+//   node tools/anomaly-check.mjs --data <dir> --no-eval       run tests + detector over recordings only (no injection eval)
+//   node tools/anomaly-check.mjs --data <dir> --no-synthetic  recordings (+ injection eval) without synthetic tests
+//   node tools/anomaly-check.mjs --data <dir> --json          machine-readable JSON on stdout
+//   node tools/anomaly-check.mjs --data <dir> --max-ms 120    optional perf guard: fail if any detect call exceeds limit
 //
 // No dependencies. The detector source is extracted from web/report.html so the harness
-// always tests exactly what the report runs.
+// always tests exactly what the report runs. Injection evaluation mutates in-memory copies
+// only; recordings on disk are never modified.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,9 +48,28 @@ function makeSeries(n, dt, defs) {
   return { T, S, cols, run: { columns: cols, durationMs: (n - 1) * dt } };
 }
 
+function resampleSeries(series, stride) {
+  const n2 = Math.ceil(series.T.length / stride);
+  const T = new Float64Array(n2);
+  const S = series.S.map((arr) => {
+    const o = new Float64Array(n2);
+    for (let k = 0; k < n2; k++) o[k] = arr[k * stride];
+    return o;
+  });
+  for (let k = 0; k < n2; k++) T[k] = series.T[k * stride];
+  return {
+    T, S, cols: series.cols,
+    run: Object.assign({}, series.run, { durationMs: T[n2 - 1] - T[0] })
+  };
+}
+
 const tests = [];
 function test(name, fn) { tests.push({ name, fn }); }
 function assert(cond, msg) { if (!cond) throw new Error(msg); }
+
+// ---------------------------------------------------------------------------
+// Existing synthetic regression tests (kept intact)
+// ---------------------------------------------------------------------------
 
 test('flat idle run produces no events', () => {
   const { T, S, cols, run } = makeSeries(400, 50, [
@@ -155,6 +177,223 @@ test('detector output is deterministic', () => {
   assert(a === b, 'two identical runs produced different JSON');
 });
 
+// ---------------------------------------------------------------------------
+// v1 synthetic regression tests
+// ---------------------------------------------------------------------------
+
+test('relational hotspot delta spike is classified as cooling_anomaly', () => {
+  const spike = (t) => t >= 8000 && t < 11000;
+  const { T, S, cols, run } = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 85],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100],
+    ['gpu_temp', 'GPU temp', '°C', 1, 65],
+    // Normal delta is 7°C (72 - 65); during the spike delta is 19°C (+12°C).
+    ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => spike(t) ? 84 : 72]
+  ]);
+  const res = detect(T, S, cols, run);
+  const ev = res.events.find(e => e.type === 'cooling_anomaly' || (e.metrics || []).some(m => m.key === 'hotspot_delta'));
+  assert(ev, 'expected cooling_anomaly, got: ' + (res.events.length ? res.events.map(e => e.type).join(',') : '(none)'));
+  assert(ev.type === 'cooling_anomaly', 'expected cooling_anomaly type, got ' + ev.type);
+  assert((ev.metrics || []).some(m => m.key === 'hotspot_delta' || m.key === 'gpu_hotspot' || m.key === 'gpu_temp'),
+    'cooling event lacks hotspot_delta/gpu_hotspot/gpu_temp metric');
+});
+
+function slowDriftSeries(drifting) {
+  const n = 300, dt = 1000;
+  const defs = [
+    ['gpu_usage', 'GPU utilization', '%', 1, 70],
+    ['gpu_power', 'GPU power', 'W', 0, 170],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2000],
+    ['gpu_temp', 'GPU temp', '°C', 1, 65],
+    ['gpu_hotspot', 'GPU hotspot', '°C', 1, 72],
+    ['gpu_vram', 'GPU VRAM', 'MB', 0, (i) => (drifting ? 8000 + (i / (n - 1)) * 1600 : 8000) + Math.sin(i * 0.9) * 5],
+    ['ram_pct', 'RAM usage', '%', 1, 50]
+  ];
+  return makeSeries(n, dt, defs);
+}
+
+test('slow memory drift is detected as one slow_drift event', () => {
+  const { T, S, cols, run } = slowDriftSeries(true);
+  const res = detect(T, S, cols, run);
+  const slow = res.events.filter(e => e.type === 'slow_drift');
+  assert(slow.length === 1, 'expected 1 slow_drift event, got ' + slow.length +
+    ' (all: ' + res.events.map(e => e.type).join(',') + ')');
+});
+
+test('flat memory does not trigger slow_drift', () => {
+  const { T, S, cols, run } = slowDriftSeries(false);
+  const res = detect(T, S, cols, run);
+  const slow = res.events.filter(e => e.type === 'slow_drift');
+  assert(slow.length === 0, 'expected 0 slow_drift events on flat VRAM, got ' + slow.length);
+});
+
+function makeGapSeries(withDrops) {
+  const dt = 50, half = 240, n = half * 2;
+  const gapMs = 30000;
+  const T = new Float64Array(n);
+  for (let i = 0; i < half; i++) T[i] = i * dt;
+  const secondStart = T[half - 1] + gapMs + dt; // 11950 + 30050 = 42000 ms
+  for (let j = 0; j < half; j++) T[half + j] = secondStart + j * dt;
+  const cols = [];
+  const S = [];
+  const defs = [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i) => {
+      const local = i % half;
+      return withDrops && local >= 100 && local < 120 ? 0 : 85;
+    }],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100]
+  ];
+  for (const [key, label, unit, decimals, fn] of defs) {
+    cols.push(col(key, label, unit, decimals));
+    const arr = new Float64Array(n);
+    for (let i = 0; i < n; i++) arr[i] = typeof fn === 'function' ? fn(i) : fn;
+    S.push(arr);
+  }
+  return {
+    T, S, cols, n, half, secondStart,
+    run: { columns: cols, durationMs: T[n - 1] - T[0] }
+  };
+}
+
+test('session gap: drops detected on both sides with no event spanning the gap', () => {
+  const g = makeGapSeries(true);
+  const { T, S, cols, run, half, secondStart } = g;
+  const gapA = T[half - 1], gapB = T[half];
+  const overlaps = (ev, a, b, tol) => ev.end >= a - tol && ev.start <= b + tol;
+
+  const res = detect(T, S, cols, run); // must not crash on timestamp discontinuity
+  assert(Array.isArray(res.events), 'detector returned no events array');
+  const spanEvents = res.events.filter(ev => ev.start < gapB && ev.end > gapA);
+  assert(spanEvents.length === 0, 'found event(s) spanning the session gap: ' +
+    spanEvents.map(ev => ev.type + '@' + ev.start + '-' + ev.end).join(', '));
+
+  const side1 = res.events.filter(ev => overlaps(ev, 5000, 6000, 600) && ev.end <= gapA);
+  const side2 = res.events.filter(ev => overlaps(ev, secondStart + 5000, secondStart + 6000, 600) && ev.start >= gapB);
+  assert(side1.length >= 1, 'expected a drop event in first session, got events: ' +
+    res.events.map(ev => ev.type + '@' + ev.start).join(','));
+  assert(side2.length >= 1, 'expected a drop event in second session, got events: ' +
+    res.events.map(ev => ev.type + '@' + ev.start).join(','));
+  assert(side1.some(ev => (ev.metrics || []).some(m => m.key === 'gpu_usage')), 'first-session event lacks gpu_usage metric');
+  assert(side2.some(ev => (ev.metrics || []).some(m => m.key === 'gpu_usage')), 'second-session event lacks gpu_usage metric');
+
+  // Flat data with a gap must also be safe (no crash, no events).
+  const flat = makeGapSeries(false);
+  const flatRes = detect(flat.T, flat.S, flat.cols, flat.run);
+  assert(flatRes.events.length === 0, 'expected 0 events on flat session-gap run, got ' + flatRes.events.length);
+});
+
+test('events carry numeric confidence in [0,1] and a non-empty cause', () => {
+  const drop = (t) => t >= 8000 && t < 9500;
+  const perf = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => drop(t) ? 5 : 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => drop(t) ? 60 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => drop(t) ? 700 : 2300]
+  ]);
+  const resPerf = detect(perf.T, perf.S, perf.cols, perf.run);
+  assert(resPerf.events.length > 0, 'expected perf-drop event');
+
+  const low = (i) => i >= 20 && i < 24;
+  const cpu = makeSeries(80, 1000, [
+    ['cpu_usage', 'CPU utilization', '%', 1, 70],
+    ['cpu_temp', 'CPU temp', '°C', 1, 60],
+    ['cpu_power', 'CPU package power', 'W', 0, (i) => low(i) ? 45 : 70],
+    ['cpu_freq', 'CPU frequency', 'GHz', 2, (i) => low(i) ? 3.5 : 5.0]
+  ]);
+  const resCpu = detect(cpu.T, cpu.S, cpu.cols, cpu.run);
+  assert(resCpu.events.length > 0, 'expected cpu_throttle event');
+
+  for (const ev of resPerf.events.concat(resCpu.events)) {
+    assert(typeof ev.confidence === 'number' && isFinite(ev.confidence) && ev.confidence >= 0 && ev.confidence <= 1,
+      'event ' + ev.type + ' has invalid confidence: ' + JSON.stringify(ev.confidence));
+    assert(typeof ev.cause === 'string' && ev.cause.trim().length > 0,
+      'event ' + ev.type + ' has missing/empty cause: ' + JSON.stringify(ev.cause));
+  }
+});
+
+test('drop survives resampling 20 Hz -> 10 Hz -> 5 Hz', () => {
+  const drop = (t) => t >= 9000 && t < 10500;
+  const s20 = makeSeries(420, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => drop(t) ? 5 : 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => drop(t) ? 60 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => drop(t) ? 700 : 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => drop(t) ? 950 : 1130]
+  ]);
+  for (const stride of [1, 2, 4]) {
+    const rs = resampleSeries(s20, stride);
+    const res = detect(rs.T, rs.S, rs.cols, rs.run);
+    const hit = res.events.some(ev => ev.end >= 9000 - 500 && ev.start <= 10500 + 500 &&
+      (ev.metrics || []).some(m => m.key === 'gpu_usage'));
+    assert(hit, 'no gpu_usage event at stride ' + stride + ' (' + res.events.map(e => e.type).join(',') + ')');
+  }
+});
+
+test('jittery 45% FPS drop is detected despite brief recoveries', () => {
+  const drop = (t) => t >= 12000 && t < 13500;
+  const { T, S, cols, run } = makeSeries(800, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => {
+      const base = i % 5 === 2 ? 100 : 80 + (i % 3);
+      return drop(t) ? base * 0.55 : base;
+    }]
+  ]);
+  const res = detect(T, S, cols, run);
+  const hit = res.events.some(ev => ev.end >= 12000 - 500 && ev.start <= 13500 + 500 &&
+    (ev.type === 'fps_drop' || (ev.metrics || []).some(m => m.key === 'fps')));
+  assert(hit, 'expected fps_drop event, got: ' + res.events.map(e => e.type).join(','));
+});
+
+test('timestamp jitter and short NaN holes are handled deterministically', () => {
+  const drop = (t) => t >= 9000 && t < 10500;
+  const base = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => drop(t) ? 5 : 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => drop(t) ? 60 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => drop(t) ? 700 : 2300]
+  ]);
+  const T = new Float64Array(base.T.length);
+  for (let i = 0; i < T.length; i++) T[i] = base.T[i] + Math.sin(i * 1.7) * 20; // +/-20 ms jitter
+  for (let i = 1; i < T.length; i++) {
+    assert(T[i] > T[i - 1], 'jittered timestamps are not strictly increasing at ' + i);
+  }
+  const S = base.S.map(a => a.slice());
+  for (const i of [60, 61, 62, 250, 251, 300]) S[0][i] = NaN; // gpu_usage holes
+  for (const i of [70, 71, 320]) S[1][i] = NaN;               // gpu_power holes
+  let a, b;
+  try {
+    a = JSON.stringify(detect(T, S, base.cols, base.run));
+    b = JSON.stringify(detect(T, S, base.cols, base.run));
+  } catch (e) {
+    throw new Error('detector crashed on jitter/NaN input: ' + e.message);
+  }
+  assert(a === b, 'jitter/NaN run is not deterministic');
+  const res = JSON.parse(a);
+  const hit = res.events.some(ev => ev.end >= 8500 && ev.start <= 11000 &&
+    (ev.metrics || []).some(m => m.key === 'gpu_usage'));
+  assert(hit, 'drop not detected with jitter/NaN holes (events: ' + res.events.map(e => e.type).join(',') + ')');
+});
+
+test('missing-column run (gpu_usage only) does not crash and flags a drop', () => {
+  const flat = makeSeries(200, 50, [['gpu_usage', 'GPU utilization', '%', 1, 50]]);
+  let r0;
+  try { r0 = detect(flat.T, flat.S, flat.cols, flat.run); }
+  catch (e) { throw new Error('detector crashed on gpu_usage-only run: ' + e.message); }
+  assert(r0 && Array.isArray(r0.events), 'flat gpu_usage-only run returned no events array');
+
+  const { T, S, cols, run } = makeSeries(240, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i) => i >= 100 && i < 120 ? 0 : 50]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 1, 'expected 1 event for gpu_usage-only drop, got ' + res.events.length);
+  assert(res.events[0].type === 'gpu_usage_drop', 'expected gpu_usage_drop, got ' + res.events[0].type);
+});
+
+// ---------------------------------------------------------------------------
+// Recording loader + summary helpers
+// ---------------------------------------------------------------------------
+
 function loadRecording(file) {
   const buf = fs.readFileSync(file);
   const magic = buf.toString('ascii', 0, 4);
@@ -178,32 +417,820 @@ function summarize(events) {
   return counts;
 }
 
-let dataDir = null, json = false, runSynthetic = true;
-const argv = process.argv.slice(2);
-for (let i = 0; i < argv.length; i++) {
-  if (argv[i] === '--data') dataDir = argv[++i];
-  else if (argv[i] === '--json') json = true;
-  else if (argv[i] === '--no-synthetic') runSynthetic = false;
-  else { console.error('unknown argument: ' + argv[i]); process.exit(2); }
+// ---------------------------------------------------------------------------
+// Synthetic anomaly injection evaluation over real recordings
+// ---------------------------------------------------------------------------
+// Each injection type is applied to its own in-memory copy of one recording, at a
+// deterministic active-load window away from run edges and existing baseline events.
+// Feasibility depends on present columns / active load; infeasible types are skipped.
+// Scoring: any detected event overlapping the injected interval (+/- 2 s tolerance)
+// whose type or metrics are relevant counts as a detection.
+
+const INJECTION_ORDER = ['gpu_perf_dip', 'fps_drop', 'vram_drop', 'thermal_spike', 'stutter', 'cpu_throttle', 'bad_sample'];
+const INJECTION_LABELS = {
+  gpu_perf_dip: 'GPU perf dip',
+  fps_drop: 'FPS drop',
+  vram_drop: 'VRAM drop',
+  thermal_spike: 'Thermal spike',
+  stutter: 'Stutter burst',
+  cpu_throttle: 'CPU throttle',
+  bad_sample: 'Bad sample'
+};
+const TOLERANCE_MS = 2000;
+
+function evaluateRecording(rec, baseRes, fileName, notePerf) {
+  const T = rec.T, S0 = rec.S, header = rec.header, N = rec.n;
+  const cols = (header && header.columns) || [];
+  const colIdx = {};
+  cols.forEach((c, i) => { colIdx[c.key] = i; });
+  const span = N > 1 ? T[N - 1] - T[0] : 0;
+  const diffs = [];
+  for (let i = 1; i < N; i++) {
+    const d = T[i] - T[i - 1];
+    if (d > 0 && isFinite(d)) diffs.push(d);
+  }
+  diffs.sort((a, b) => a - b);
+  const dt = diffs.length ? diffs[diffs.length >> 1] : 50;
+
+  const edgeMs = Math.max(3000, dt * 4);
+  const marginMs = Math.max(4500, edgeMs + 1500, dt * 5);
+  const avoidMs = Math.max(3000, dt * 3, 2000);
+
+  // Merge baseline event intervals (expanded by avoidMs) so injections avoid existing anomalies.
+  const blocks = (baseRes.events || [])
+    .map(ev => ({ start: ev.start - avoidMs, end: ev.end + avoidMs }))
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged = [];
+  for (const b of blocks) {
+    const p = merged[merged.length - 1];
+    if (p && b.start <= p.end) {
+      if (b.end > p.end) p.end = b.end;
+    } else {
+      merged.push({ start: b.start, end: b.end });
+    }
+  }
+  function isBlocked(s, e) {
+    for (let k = 0; k < merged.length; k++) {
+      const b = merged[k];
+      if (b.end < s) continue;
+      if (b.start > e) break;
+      return true;
+    }
+    return false;
+  }
+
+  function lb(t) {
+    let lo = 0, hi = N;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
+    return lo;
+  }
+  function ub(t) {
+    let lo = 0, hi = N;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m + 1; else hi = m; }
+    return lo;
+  }
+
+  function medianRange(key, i0, i1, keep) {
+    const ci = colIdx[key];
+    if (ci === undefined) return NaN;
+    const arr = S0[ci];
+    const lo = Math.max(0, i0), hi = Math.min(N - 1, i1);
+    if (hi < lo) return NaN;
+    const vals = [];
+    for (let i = lo; i <= hi; i++) {
+      const v = arr[i];
+      if (!(v === v && isFinite(v))) continue;
+      if (keep && !keep(v)) continue;
+      vals.push(v);
+    }
+    if (!vals.length) return NaN;
+    vals.sort((a, b) => a - b);
+    const m = vals.length >> 1;
+    return (vals.length & 1) ? vals[m] : (vals[m - 1] + vals[m]) / 2;
+  }
+  const medianValid = (key, i0, i1, keep) => medianRange(key, i0, i1, keep);
+
+  const prePostN = Math.max(1, Math.round(2000 / dt));
+  function prePostMedians(key, i0, i1, keep) {
+    const pre = medianRange(key, i0 - prePostN, i0 - 1, keep);
+    const post = medianRange(key, i1 + 1, i1 + prePostN, keep);
+    return [pre, post];
+  }
+  // Require pre/post medians to sit close to the window baseline (no load steps / ramps).
+  function stableAround(key, i0, i1, b, frac, keep) {
+    const pair = prePostMedians(key, i0, i1, keep);
+    const pre = pair[0], post = pair[1];
+    if (!isFinite(pre) || !isFinite(post)) return null;
+    const limit = frac * Math.abs(b);
+    if (Math.abs(pre - b) > limit || Math.abs(post - b) > limit) return null;
+    return pair;
+  }
+
+  const p90Cache = new Map();
+  function p90Key(key) {
+    if (p90Cache.has(key)) return p90Cache.get(key);
+    const ci = colIdx[key];
+    if (ci === undefined) { p90Cache.set(key, 0); return 0; }
+    const arr = S0[ci];
+    const stride = Math.max(1, Math.floor(N / 4000));
+    const vals = [];
+    for (let i = 0; i < N; i += stride) {
+      const v = arr[i];
+      if (!(v === v && isFinite(v))) continue;
+      if (key === 'fps' && (v <= 0 || v > 1000)) continue;
+      vals.push(v);
+    }
+    if (!vals.length) { p90Cache.set(key, 0); return 0; }
+    vals.sort((a, b) => a - b);
+    const q = vals[Math.min(vals.length - 1, Math.floor((vals.length - 1) * 0.9))];
+    p90Cache.set(key, q);
+    return q;
+  }
+
+  // Require stable active GPU load across the injected window AND both bracket sides,
+  // mirroring the detector's pre/post active gating so we don't inject on load transitions.
+  function gpuActiveWindow(i0, i1) {
+    const hasU = colIdx.gpu_usage !== undefined;
+    const hasP = colIdx.gpu_power !== undefined;
+    if (!hasU && !hasP) return true;
+    const preA = Math.max(0, i0 - prePostN), preB = i0 - 1;
+    const postA = i1 + 1, postB = Math.min(N - 1, i1 + prePostN);
+    if (hasU) {
+      const p90 = p90Key('gpu_usage');
+      const m = medianRange('gpu_usage', i0, i1);
+      const pre = medianRange('gpu_usage', preA, preB), post = medianRange('gpu_usage', postA, postB);
+      const winMin = Math.max(25, 0.45 * p90), sideMin = Math.max(20, 0.40 * p90);
+      if (!isFinite(m) || m < winMin || !isFinite(pre) || !isFinite(post) || pre < sideMin || post < sideMin) return false;
+    }
+    if (hasP) {
+      const p90 = p90Key('gpu_power');
+      const m = medianRange('gpu_power', i0, i1);
+      const pre = medianRange('gpu_power', preA, preB), post = medianRange('gpu_power', postA, postB);
+      const winMin = Math.max(45, 0.50 * p90), sideMin = Math.max(35, 0.50 * p90);
+      if (!isFinite(m) || m < winMin || !isFinite(pre) || !isFinite(post) || pre < sideMin || post < sideMin) return false;
+    }
+    return true;
+  }
+
+  function cpuActiveWindow(i0, i1) {
+    if (colIdx.cpu_usage === undefined) return true;
+    const p90 = p90Key('cpu_usage');
+    const m = medianRange('cpu_usage', i0, i1);
+    const pre = medianRange('cpu_usage', i0 - prePostN, i0 - 1);
+    const post = medianRange('cpu_usage', i1 + 1, i1 + prePostN);
+    const winMin = Math.max(20, 0.45 * p90), sideMin = Math.max(15, 0.35 * p90);
+    return isFinite(m) && m >= winMin && isFinite(pre) && pre >= sideMin && isFinite(post) && post >= sideMin;
+  }
+
+  const scanStep = Math.max(1, Math.round(1000 / dt));
+  function scanWindows(durMs, check) {
+    const first = lb(T[0] + marginMs);
+    const limit = T[N - 1] - marginMs;
+    for (let i = first; i < N; i += scanStep) {
+      const s = T[i];
+      if (s + durMs > limit) break;
+      let j = ub(s + durMs) - 1;
+      if (j < i) j = i;
+      const e = T[j] + dt;
+      if (e > limit) break;
+      if (isBlocked(s, e)) continue;
+      const info = check(i, j, s, e);
+      if (info) return { i0: i, i1: j, start: s, end: e, info };
+    }
+    return null;
+  }
+
+  function scanPoints(check) {
+    const first = lb(T[0] + marginMs);
+    const limit = T[N - 1] - marginMs;
+    for (let i = first; i < N; i += scanStep) {
+      const s = T[i], e = s + dt;
+      if (e > limit) break;
+      if (isBlocked(s, e)) continue;
+      const info = check(i, s, e);
+      if (info) return { i0: i, i1: i, start: s, end: e, info };
+    }
+    return null;
+  }
+
+  function cloneCol(S2, key) {
+    const ci = colIdx[key];
+    if (S2[ci] === S0[ci]) S2[ci] = S0[ci].slice();
+    return S2[ci];
+  }
+
+  // Detector-like local baseline noise floor (1 s block medians + rolling +/-20 s median/MAD)
+  // computed from the unmodified recording, so we can avoid windows whose noise floor already
+  // exceeds the injected delta (or whose 40 s baseline straddles a load step / ramp).
+  const blockSamples = Math.max(1, Math.round(1000 / dt));
+  const blockCount = Math.ceil(N / blockSamples);
+  const blockMedCache = new Map();
+  function getBlockMedians(key) {
+    if (blockMedCache.has(key)) return blockMedCache.get(key);
+    const ci = colIdx[key];
+    if (ci === undefined) { blockMedCache.set(key, null); return null; }
+    const arr = S0[ci];
+    const med = new Float64Array(blockCount).fill(NaN);
+    for (let k = 0; k < blockCount; k++) {
+      const s = k * blockSamples, e = Math.min(N, s + blockSamples);
+      const vals = [];
+      for (let i = s; i < e; i++) {
+        const v = arr[i];
+        if (v === v && isFinite(v)) vals.push(v);
+      }
+      if (!vals.length) continue;
+      vals.sort((a, b) => a - b);
+      const m = vals.length >> 1;
+      med[k] = (vals.length & 1) ? vals[m] : (vals[m - 1] + vals[m]) / 2;
+    }
+    blockMedCache.set(key, med);
+    return med;
+  }
+  const localStatCache = new Map();
+  function localBlockStat(key, k) {
+    const ck = key + '|' + k;
+    if (localStatCache.has(ck)) return localStatCache.get(ck);
+    const bl = getBlockMedians(key);
+    if (!bl) { localStatCache.set(ck, null); return null; }
+    const win = 20;
+    const lo = Math.max(0, k - win), hi = Math.min(blockCount - 1, k + win);
+    const vals = [];
+    for (let j = lo; j <= hi; j++) {
+      const v = bl[j];
+      if (v === v && isFinite(v)) vals.push(v);
+    }
+    if (vals.length < 3) { localStatCache.set(ck, null); return null; }
+    vals.sort((a, b) => a - b);
+    const n = vals.length;
+    const med = (n & 1) ? vals[n >> 1] : (vals[(n >> 1) - 1] + vals[n >> 1]) / 2;
+    for (let j = 0; j < n; j++) vals[j] = Math.abs(vals[j] - med);
+    vals.sort((a, b) => a - b);
+    const mad = (n & 1) ? vals[n >> 1] : (vals[(n >> 1) - 1] + vals[n >> 1]) / 2;
+    const out = { med, mad };
+    localStatCache.set(ck, out);
+    return out;
+  }
+  // Require the injected absolute delta to clear the detector threshold with a little margin.
+  // sigmaFactor > 1 prefers windows with a low local noise floor (used as a first pass).
+  function noiseFeasible(key, i0, i1, delta, absMin, rel, sigmaFactor) {
+    const sf = sigmaFactor || 1.02;
+    const kMid = Math.min(blockCount - 1, Math.max(0, Math.floor(((i0 + i1) >> 1) / blockSamples)));
+    const st = localBlockStat(key, kMid);
+    const bfallback = medianRange(key, i0, i1);
+    if (!st) return delta >= Math.max(absMin, rel * Math.abs(bfallback)) * 1.02;
+    const baseThr = Math.max(absMin, rel * Math.abs(st.med));
+    const sigmaThr = 3.5 * 1.4826 * st.mad;
+    return delta >= baseThr * 1.02 && delta >= sigmaThr * Math.max(1.02, sf);
+  }
+
+  // --- injection planners (deterministic; return a plan or { skipReason }) ---
+
+  const finiteKeyCache = new Map();
+  function hasFiniteKey(key) {
+    if (finiteKeyCache.has(key)) return finiteKeyCache.get(key);
+    const ci = colIdx[key];
+    let ok = false;
+    if (ci !== undefined) {
+      const arr = S0[ci];
+      for (let i = 0; i < N; i++) {
+        const v = arr[i];
+        if (v === v && isFinite(v)) { ok = true; break; }
+      }
+    }
+    finiteKeyCache.set(key, ok);
+    return ok;
+  }
+
+  const GPU_MIN_BASE = { gpu_usage: 34, gpu_power: 70, gpu_sclk: 910, gpu_voltage: 800 };
+  const GPU_NOISE = {
+    gpu_usage: { mult: 0.25, absMin: 25, rel: 0.30 },
+    gpu_power: { mult: 0.35, absMin: 45, rel: 0.22 },
+    gpu_sclk: { mult: 0.45, absMin: 500, rel: 0.30 },
+    gpu_voltage: { mult: 0.85, absMin: 120, rel: 0.10 }
+  };
+
+  function planGpuPerfDip() {
+    const presentKeys = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_voltage']
+      .filter(k => colIdx[k] !== undefined && hasFiniteKey(k) && p90Key(k) >= GPU_MIN_BASE[k]);
+    if (!presentKeys.length) return { skipReason: 'missing GPU columns' };
+    let strict = true;
+    const check = (i0, i1) => {
+      if (!gpuActiveWindow(i0, i1)) return null;
+      const target = [];
+      let hasPrimary = false;
+      for (const k of presentKeys) {
+        const p90 = p90Key(k);
+        let activeMin;
+        if (k === 'gpu_usage') activeMin = Math.max(20, 0.50 * p90);
+        else if (k === 'gpu_power') activeMin = Math.max(60, 0.45 * p90);
+        else if (k === 'gpu_sclk') activeMin = Math.max(400, 0.60 * p90);
+        else activeMin = Math.max(900, 0.70 * p90); // gpu_voltage (support only)
+        const b = medianRange(k, i0, i1);
+        if (!isFinite(b) || b < Math.max(GPU_MIN_BASE[k], activeMin)) return null;
+        const pair = stableAround(k, i0, i1, b, 0.20);
+        if (!pair) return null;
+        const need = Math.max(activeMin, 0.85 * b);
+        if (pair[0] < need || pair[1] < need) return null;
+        if (k !== 'gpu_voltage') {
+          const spec = GPU_NOISE[k];
+          const delta = (1 - spec.mult) * b;
+          if (!noiseFeasible(k, i0, i1, delta, spec.absMin, spec.rel, strict ? 1.5 : 1.02)) return null;
+          hasPrimary = true;
+        }
+        target.push(k);
+      }
+      if (!hasPrimary) return null;
+      return { target };
+    };
+    let found = scanWindows(1500, check);
+    if (!found) { strict = false; found = scanWindows(1500, check); }
+    if (!found) return { skipReason: 'no feasible active window' };
+    const keys = found.info.target;
+    return {
+      type: 'gpu_perf_dip', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys, expectedTypes: ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'gpu_voltage_drop'],
+      expectedKeys: keys,
+      apply(S2) {
+        for (const k of keys) {
+          const arr = cloneCol(S2, k);
+          for (let i = found.i0; i <= found.i1; i++) {
+            const v = arr[i];
+            if (v === v && isFinite(v)) arr[i] = v * GPU_NOISE[k].mult;
+          }
+        }
+      }
+    };
+  }
+
+  function planFpsDrop() {
+    if (colIdx.fps === undefined || !hasFiniteKey('fps')) return { skipReason: 'missing fps column' };
+    const validFps = (v) => v >= 1 && v <= 1000;
+    let strict = true;
+    const check = (i0, i1) => {
+      if (!gpuActiveWindow(i0, i1)) return null;
+      const arr = S0[colIdx.fps];
+      for (let i = i0; i <= i1; i++) {
+        const v = arr[i];
+        if (v === v && isFinite(v) && v > 1000) return null; // avoid corrupt samples in window
+      }
+      const b = medianRange('fps', i0, i1, validFps);
+      if (!isFinite(b) || b < 50) return null;
+      const activeMin = Math.max(8, 0.15 * p90Key('fps'));
+      const pair = stableAround('fps', i0, i1, b, 0.20, validFps);
+      if (!pair) return null;
+      const need = Math.max(activeMin, 0.85 * b);
+      if (pair[0] < need || pair[1] < need) return null;
+      if (!noiseFeasible('fps', i0, i1, 0.45 * b, 20, 0.40, strict ? 1.5 : 1.02)) return null;
+      return { b };
+    };
+    let found = scanWindows(1500, check);
+    if (!found) { strict = false; found = scanWindows(1500, check); }
+    if (!found) return { skipReason: 'no feasible active window' };
+    return {
+      type: 'fps_drop', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys: ['fps'], expectedTypes: ['fps_drop'], expectedKeys: ['fps', 'fps99'],
+      apply(S2) {
+        const arr = cloneCol(S2, 'fps');
+        for (let i = found.i0; i <= found.i1; i++) {
+          const v = arr[i];
+          if (v === v && isFinite(v) && validFps(v)) arr[i] = v * 0.55; // -45%
+        }
+      }
+    };
+  }
+
+  function planVramDrop() {
+    if (colIdx.gpu_vram === undefined || !hasFiniteKey('gpu_vram')) return { skipReason: 'missing gpu_vram column' };
+    let strict = true;
+    const check = (i0, i1) => {
+      if (!gpuActiveWindow(i0, i1)) return null;
+      const b = medianRange('gpu_vram', i0, i1);
+      if (!isFinite(b) || b < 2600) return null; // 25% drop must clear absMin 600
+      const activeMin = Math.max(500, 0.12 * p90Key('gpu_vram'));
+      const pair = stableAround('gpu_vram', i0, i1, b, 0.15);
+      if (!pair) return null;
+      const need = Math.max(activeMin, 0.85 * b);
+      if (pair[0] < need || pair[1] < need) return null;
+      if (!noiseFeasible('gpu_vram', i0, i1, 0.25 * b, 600, 0.10, strict ? 1.5 : 1.02)) return null;
+      return { b };
+    };
+    let found = scanWindows(1500, check);
+    if (!found) { strict = false; found = scanWindows(1500, check); }
+    if (!found) return { skipReason: 'no feasible active window' };
+    return {
+      type: 'vram_drop', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys: ['gpu_vram'], expectedTypes: ['vram_drop'], expectedKeys: ['gpu_vram'],
+      apply(S2) {
+        const arr = cloneCol(S2, 'gpu_vram');
+        for (let i = found.i0; i <= found.i1; i++) {
+          const v = arr[i];
+          if (v === v && isFinite(v)) arr[i] = v * 0.75; // -25%
+        }
+      }
+    };
+  }
+
+  function planThermalSpike() {
+    const presentKeys = ['gpu_temp', 'gpu_hotspot'].filter(k => colIdx[k] !== undefined && hasFiniteKey(k));
+    if (!presentKeys.length) return { skipReason: 'missing temperature columns' };
+    const tempSpec = { gpu_temp: { absMin: 8, rel: 0.10 }, gpu_hotspot: { absMin: 10, rel: 0.12 } };
+    let strict = true;
+    const check = (i0, i1) => {
+      if (!gpuActiveWindow(i0, i1)) return null;
+      const target = [];
+      for (const k of presentKeys) {
+        const activeMin = Math.max(40, 0.40 * p90Key(k));
+        const b = medianRange(k, i0, i1);
+        if (!isFinite(b) || b < activeMin) return null;
+        const [pre, post] = prePostMedians(k, i0, i1);
+        if (!isFinite(pre) || !isFinite(post)) return null;
+        if (pre < activeMin || post < activeMin) return null;
+        if (Math.abs(pre - b) > 3 || Math.abs(post - b) > 3) return null; // stable load-step bracket
+        if (!noiseFeasible(k, i0, i1, 12, tempSpec[k].absMin, tempSpec[k].rel, strict ? 1.5 : 1.02)) return null;
+        target.push(k);
+      }
+      if (!target.length) return null;
+      return { target };
+    };
+    let found = scanWindows(2000, check);
+    if (!found) { strict = false; found = scanWindows(2000, check); }
+    if (!found) return { skipReason: 'no feasible active window' };
+    const keys = found.info.target;
+    return {
+      type: 'thermal_spike', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys, expectedTypes: ['thermal_spike'], expectedKeys: ['gpu_temp', 'gpu_hotspot'],
+      apply(S2) {
+        for (const k of keys) {
+          const arr = cloneCol(S2, k);
+          for (let i = found.i0; i <= found.i1; i++) {
+            const v = arr[i];
+            if (v === v && isFinite(v)) arr[i] = v + 12;
+          }
+        }
+      }
+    };
+  }
+
+  function planStutterBurst() {
+    const presentKeys = ['frametime', 'micro_stutter', 'heavy_stutter'].filter(k => colIdx[k] !== undefined);
+    if (!presentKeys.length) return { skipReason: 'missing stutter columns' };
+    const found = scanWindows(2 * dt + 1e-9, (i0, i1) => {
+      if (!gpuActiveWindow(i0, i1)) return null;
+      const target = [];
+      for (const k of presentKeys) {
+        const arr = S0[colIdx[k]];
+        let cnt = 0;
+        for (let i = i0; i <= i1; i++) {
+          const v = arr[i];
+          if (v === v && isFinite(v)) cnt++;
+        }
+        if (cnt >= 2) target.push(k);
+      }
+      if (!target.length) return null;
+      return { target };
+    });
+    if (!found) return { skipReason: 'no feasible active window' };
+    const keys = found.info.target;
+    return {
+      type: 'stutter', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys, expectedTypes: ['stutter'], expectedKeys: keys,
+      apply(S2) {
+        for (const k of keys) {
+          const arr = cloneCol(S2, k);
+          for (let i = found.i0; i <= found.i1; i++) {
+            const v = arr[i];
+            if (!(v === v && isFinite(v))) continue;
+            if (k === 'frametime') arr[i] = Math.max(v * 4, 150);
+            else if (k === 'micro_stutter') arr[i] = Math.max(v * 4, 90);
+            else arr[i] = Math.max(v * 4, 45);
+          }
+        }
+      }
+    };
+  }
+
+  function planCpuThrottle() {
+    const presentKeys = ['cpu_freq', 'cpu_power'].filter(k => colIdx[k] !== undefined && hasFiniteKey(k));
+    if (!presentKeys.length) return { skipReason: 'missing CPU frequency/power columns' };
+    let strict = true;
+    const check = (i0, i1) => {
+      if (!cpuActiveWindow(i0, i1)) return null;
+      const target = [];
+      for (const k of presentKeys) {
+        const p90 = p90Key(k);
+        const b = medianRange(k, i0, i1);
+        if (!isFinite(b) || b <= 0) return null;
+        let activeMin, minBase, spec;
+        if (k === 'cpu_freq') {
+          activeMin = Math.max(0, 0.50 * p90); minBase = Math.max(1e-6, 0.55 * p90);
+          spec = { mult: 0.70, absMin: 0, rel: 0.25 }; // -30% frequency
+        } else {
+          activeMin = Math.max(20, 0.35 * p90); minBase = 65;
+          spec = { mult: 0.72, absMin: 15, rel: 0.25 }; // ~-28% power (clears rel .25 threshold)
+        }
+        if (b < Math.max(minBase, activeMin)) return null;
+        const pair = stableAround(k, i0, i1, b, 0.25);
+        if (!pair) return null;
+        const need = Math.max(activeMin, 0.85 * b);
+        if (pair[0] < need || pair[1] < need) return null;
+        if (!noiseFeasible(k, i0, i1, (1 - spec.mult) * b, spec.absMin, spec.rel, strict ? 1.5 : 1.02)) return null;
+        target.push(k);
+      }
+      if (!target.length) return null;
+      return { target };
+    };
+    let found = scanWindows(3500, check);
+    if (!found) { strict = false; found = scanWindows(3500, check); }
+    if (!found) return { skipReason: 'no feasible active window' };
+    const keys = found.info.target;
+    // Use the same multipliers as the feasibility check: -30% frequency, -28% power.
+    const mult = { cpu_freq: 0.70, cpu_power: 0.72 };
+    return {
+      type: 'cpu_throttle', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys, expectedTypes: ['cpu_throttle'], expectedKeys: ['cpu_freq', 'cpu_power'],
+      apply(S2) {
+        for (const k of keys) {
+          const arr = cloneCol(S2, k);
+          for (let i = found.i0; i <= found.i1; i++) {
+            const v = arr[i];
+            if (v === v && isFinite(v)) arr[i] = v * mult[k];
+          }
+        }
+      }
+    };
+  }
+
+  function planBadSample() {
+    if (colIdx.fps === undefined) return { skipReason: 'missing fps column' };
+    const found = scanPoints((i0) => {
+      const v = S0[colIdx.fps][i0];
+      if (!(v === v && isFinite(v) && v > 0 && v < 1000)) return null;
+      return { v };
+    });
+    if (!found) return { skipReason: 'no feasible clean sample window' };
+    return {
+      type: 'bad_sample', start: found.start, end: found.end, i0: found.i0, i1: found.i1,
+      keys: ['fps'], expectedTypes: ['bad_sample'], expectedKeys: [],
+      apply(S2) {
+        const arr = cloneCol(S2, 'fps');
+        arr[found.i0] = 9999;
+      }
+    };
+  }
+
+  const planners = [
+    ['gpu_perf_dip', planGpuPerfDip],
+    ['fps_drop', planFpsDrop],
+    ['vram_drop', planVramDrop],
+    ['thermal_spike', planThermalSpike],
+    ['stutter', planStutterBurst],
+    ['cpu_throttle', planCpuThrottle],
+    ['bad_sample', planBadSample]
+  ];
+
+  function relevant(plan, ev) {
+    if (plan.expectedTypes && plan.expectedTypes.indexOf(ev.type) >= 0) return true;
+    const keys = plan.expectedKeys || plan.keys || [];
+    return (ev.metrics || []).some(m => keys.indexOf(m.key) >= 0 && m.direction !== 'bad');
+  }
+
+  const injections = [];
+  let evalMs = 0;
+  for (const [type, planner] of planners) {
+    const label = INJECTION_LABELS[type];
+    let plan;
+    try {
+      plan = planner();
+    } catch (e) {
+      plan = { skipReason: 'planner error: ' + e.message };
+    }
+    if (!plan || plan.skipReason) {
+      injections.push({
+        type, label, attempted: false, skipped: true,
+        reason: plan && plan.skipReason ? plan.skipReason : 'no feasible window'
+      });
+      continue;
+    }
+    const S2 = S0.slice();
+    plan.apply(S2);
+    const t0 = process.hrtime.bigint();
+    const res = detect(T, S2, cols, header);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    evalMs += ms;
+    if (notePerf) notePerf(fileName, 'eval:' + type, ms);
+
+    const overlapping = (res.events || []).filter(ev =>
+      ev.end >= plan.start - TOLERANCE_MS && ev.start <= plan.end + TOLERANCE_MS);
+    const matches = overlapping.filter(ev => relevant(plan, ev));
+    const ev = matches[0] || null;
+    injections.push({
+      type, label, attempted: true, skipped: false,
+      start: plan.start, end: plan.end, keys: plan.keys,
+      detected: matches.length > 0,
+      latencyMs: ev ? +(ev.start - plan.start).toFixed(1) : null,
+      matchedType: ev ? ev.type : null,
+      matchedKeys: ev ? (ev.metrics || []).map(m => m.key) : [],
+      overlappingEvents: overlapping.length,
+      ms: +ms.toFixed(1)
+    });
+  }
+
+  const hours = span > 0 ? span / 3600000 : 0;
+  const baseCount = (baseRes.events || []).length;
+  return {
+    file: fileName,
+    source: (header && header.source) || '',
+    durationS: +(span / 1000).toFixed(1),
+    dtMs: dt,
+    baseline: {
+      events: baseCount,
+      hours: +hours.toFixed(4),
+      eventsPerHour: hours > 0 ? +(baseCount / hours).toFixed(2) : 0
+    },
+    injections,
+    evalMs: +evalMs.toFixed(1)
+  };
 }
 
-let failed = 0;
-if (runSynthetic) {
-  for (const t of tests) {
-    try { t.fn(); if (!json) console.log('ok   ' + t.name); }
-    catch (e) { failed++; console.error('FAIL ' + t.name + ': ' + e.message); }
+function latencyStats(latencies) {
+  if (!latencies.length) return { avgLatencyMs: null, medianLatencyMs: null, maxLatencyMs: null };
+  const sorted = latencies.slice().sort((a, b) => a - b);
+  const avg = latencies.reduce((a, b) => a + b, 0) / latencies.length;
+  const m = sorted.length >> 1;
+  const med = (sorted.length & 1) ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+  return {
+    avgLatencyMs: +avg.toFixed(1),
+    medianLatencyMs: +med.toFixed(1),
+    maxLatencyMs: +sorted[sorted.length - 1].toFixed(1)
+  };
+}
+
+function summarizeEval(evalFiles) {
+  const byType = {};
+  for (const type of INJECTION_ORDER) {
+    byType[type] = {
+      type, label: INJECTION_LABELS[type],
+      attempted: 0, detected: 0, skipped: 0, skipReasons: {},
+      latencies: []
+    };
+  }
+  let baseEvents = 0, baseHours = 0, evalMs = 0;
+  for (const f of evalFiles) {
+    baseEvents += f.baseline.events;
+    baseHours += f.baseline.hours;
+    evalMs += f.evalMs || 0;
+    for (const inj of f.injections) {
+      const t = byType[inj.type];
+      if (!t) continue;
+      if (!inj.attempted) {
+        t.skipped++;
+        const r = inj.reason || 'skipped';
+        t.skipReasons[r] = (t.skipReasons[r] || 0) + 1;
+        continue;
+      }
+      t.attempted++;
+      if (inj.detected) {
+        t.detected++;
+        if (typeof inj.latencyMs === 'number' && isFinite(inj.latencyMs)) t.latencies.push(inj.latencyMs);
+      }
+    }
+  }
+  const allLatencies = [];
+  let attempted = 0, detected = 0;
+  for (const type of INJECTION_ORDER) {
+    const t = byType[type];
+    attempted += t.attempted;
+    detected += t.detected;
+    allLatencies.push.apply(allLatencies, t.latencies);
+    t.recall = t.attempted ? +(t.detected / t.attempted).toFixed(4) : null;
+    Object.assign(t, latencyStats(t.latencies));
+    delete t.latencies;
+  }
+  const overall = Object.assign(
+    { attempted, detected, recall: attempted ? +(detected / attempted).toFixed(4) : null },
+    latencyStats(allLatencies)
+  );
+  return {
+    files: evalFiles.length,
+    baseline: {
+      events: baseEvents,
+      hours: +baseHours.toFixed(4),
+      eventsPerHour: baseHours > 0 ? +(baseEvents / baseHours).toFixed(2) : 0
+    },
+    byType,
+    overall,
+    evalMs: +evalMs.toFixed(1),
+    perFile: evalFiles
+  };
+}
+
+function printEvalSummary(ev) {
+  const b = ev.baseline;
+  console.log('eval: synthetic anomaly injection (in-memory copies; baseline unmodified = ' +
+    b.events + ' events / ' + b.hours.toFixed(2) + ' h = ' + b.eventsPerHour.toFixed(1) + ' events/h, may include real anomalies)');
+  for (const type of INJECTION_ORDER) {
+    const t = ev.byType[type];
+    const recall = t.attempted ? (100 * t.detected / t.attempted).toFixed(1) + '%' : 'n/a';
+    const lat = t.avgLatencyMs === null ? 'n/a' : t.avgLatencyMs.toFixed(0) + ' ms';
+    console.log('  ' + type.padEnd(15) +
+      ' try=' + String(t.attempted).padStart(2) +
+      ' hit=' + String(t.detected).padStart(2) +
+      ' recall=' + recall.padStart(6) +
+      ' skip=' + String(t.skipped).padStart(2) +
+      ' latency avg=' + lat);
+  }
+  const o = ev.overall;
+  const recall = o.attempted ? (100 * o.detected / o.attempted).toFixed(1) + '%' : 'n/a';
+  const lat = o.avgLatencyMs === null ? 'n/a' : o.avgLatencyMs.toFixed(0) + ' ms (max ' + o.maxLatencyMs.toFixed(0) + ' ms)';
+  console.log('  ' + 'overall'.padEnd(15) +
+    ' try=' + String(o.attempted).padStart(2) +
+    ' hit=' + String(o.detected).padStart(2) +
+    ' recall=' + recall.padStart(6) +
+    ' latency avg=' + lat);
+  console.log('  eval detect time: ' + ev.evalMs.toFixed(1) + ' ms');
+}
+
+// ---------------------------------------------------------------------------
+// CLI
+// ---------------------------------------------------------------------------
+
+let dataDir = null, json = false, runSynthetic = true, runEval = true, maxMs = null;
+const argv = process.argv.slice(2);
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === '--data') {
+    if (i + 1 >= argv.length || argv[i + 1].startsWith('--')) {
+      console.error('missing value for --data');
+      process.exit(2);
+    }
+    dataDir = argv[++i];
+  } else if (a === '--json') {
+    json = true;
+  } else if (a === '--no-synthetic') {
+    runSynthetic = false;
+  } else if (a === '--eval') {
+    runEval = true;
+  } else if (a === '--no-eval') {
+    runEval = false;
+  } else if (a === '--max-ms') {
+    const v = i + 1 < argv.length ? Number(argv[++i]) : NaN;
+    if (!isFinite(v) || v <= 0) {
+      console.error('invalid value for --max-ms');
+      process.exit(2);
+    }
+    maxMs = v;
+  } else {
+    console.error('unknown argument: ' + a);
+    process.exit(2);
   }
 }
 
-let results = [];
+const perfViolations = [];
+function notePerf(file, kind, ms) {
+  if (maxMs !== null && ms > maxMs) {
+    perfViolations.push({ file, kind, ms: +ms.toFixed(1), limitMs: maxMs });
+  }
+}
+
+let failed = 0;
+const syntheticResults = [];
+if (runSynthetic) {
+  for (const t of tests) {
+    const t0 = process.hrtime.bigint();
+    let ok = true, error = null;
+    try {
+      t.fn();
+    } catch (e) {
+      ok = false;
+      failed++;
+      error = e && e.message ? e.message : String(e);
+    }
+    const ms = +(Number(process.hrtime.bigint() - t0) / 1e6).toFixed(1);
+    syntheticResults.push({ name: t.name, ok, error, ms });
+    if (!json) {
+      if (ok) console.log('ok   ' + t.name);
+      else console.error('FAIL ' + t.name + ': ' + error);
+    }
+  }
+}
+
+const results = [];
+const evalFiles = [];
 if (dataDir) {
-  const files = fs.readdirSync(dataDir).filter(f => /\.(pols|npf)$/i.test(f)).sort();
+  let files;
+  try {
+    files = fs.readdirSync(dataDir).filter(f => /\.(pols|npf)$/i.test(f)).sort();
+  } catch (e) {
+    console.error('could not read --data directory ' + dataDir + ': ' + e.message);
+    process.exit(2);
+  }
   for (const f of files) {
     const p = path.join(dataDir, f);
     const rec = loadRecording(p);
     const t0 = process.hrtime.bigint();
     const res = detect(rec.T, rec.S, rec.header.columns, rec.header);
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    notePerf(f, 'baseline', ms);
     const item = {
       file: f, source: rec.header.source || '', samples: rec.n,
       events: res.events.length, counts: res.counts, types: summarize(res.events), ms: +ms.toFixed(1)
@@ -213,8 +1240,38 @@ if (dataDir) {
       console.log(f.padEnd(28) + ' n=' + String(rec.n).padStart(6) + '  events=' + String(res.events.length).padStart(3) +
         '  ' + ms.toFixed(1) + ' ms  ' + JSON.stringify(item.types));
     }
+    if (runEval) {
+      evalFiles.push(evaluateRecording(rec, res, f, notePerf));
+    }
   }
   if (!json) console.log('total: ' + files.length + ' runs, ' + results.reduce((a, r) => a + r.events, 0) + ' events');
 }
-if (json) console.log(JSON.stringify({ syntheticFailed: failed, results }, null, 2));
-process.exit(failed ? 1 : 0);
+
+let evalSummary = null;
+if (dataDir && runEval) {
+  evalSummary = summarizeEval(evalFiles);
+  if (!json) printEvalSummary(evalSummary);
+}
+
+if (!json && perfViolations.length) {
+  console.error('perf: ' + perfViolations.length + ' detect call(s) exceeded --max-ms ' + maxMs +
+    ' (worst ' + Math.max.apply(null, perfViolations.map(v => v.ms)).toFixed(1) + ' ms)');
+}
+
+if (json) {
+  const payload = {
+    syntheticFailed: failed,
+    synthetic: {
+      ran: runSynthetic,
+      total: runSynthetic ? tests.length : 0,
+      passed: runSynthetic ? tests.length - failed : 0,
+      failed,
+      tests: syntheticResults
+    },
+    results
+  };
+  if (evalSummary) payload.eval = evalSummary;
+  if (maxMs !== null) payload.perf = { limitMs: maxMs, violations: perfViolations };
+  console.log(JSON.stringify(payload, null, 2));
+}
+process.exit(failed || perfViolations.length ? 1 : 0);

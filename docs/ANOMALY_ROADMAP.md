@@ -1,0 +1,108 @@
+# Anomaly Detection Roadmap
+
+This document tracks the evolution of Pols' client-side anomaly detection framework.
+Recordings stay out of the repository; this file describes goals, interfaces, and validation expectations.
+
+## v1 goal — deterministic anomaly detection framework
+
+A deterministic, explainable, validated detection framework built from the existing telemetry columns
+(no learned model). It should be portable across GPUs/games, quiet on idle/normal runs, and measurable
+against a repeatable benchmark.
+
+### Already shipped (session 6)
+
+- Adaptive run-relative activity gates instead of fixed GPU/power cutoffs.
+- Sparse Adrenalin stutter signals (`frametime`, `micro_stutter`, `heavy_stutter`), CPU throttle/thermal
+  signals, 1%-low support signal.
+- Zero-RPM fan-stop gating and load-step thermal false-positive suppression.
+- `tools/anomaly-check.mjs` baseline synthetic regression tests.
+
+### v1 workstreams
+
+1. **Validation harness (`tools/anomaly-check.mjs`)**
+   - Synthetic anomaly injection into real recordings with labeled ground truth.
+   - Recall per anomaly type, false-alarm rate per hour, detection latency.
+   - Invariance tests: sample-rate changes, timestamp jitter, NaN holes, missing columns.
+   - Golden/regression output and performance tracking.
+
+2. **Detector core (`web/report.html`)**
+   - Two-pass baseline estimation: mask pass-1 anomalies, re-estimate rolling median/MAD, re-detect.
+   - Relational derived signals, starting with cooling delta (`gpu_hotspot - gpu_temp`).
+   - Slow-drift/leak detection over long windows (`gpu_vram`, `ram_pct`).
+   - Session-gap handling (suspend/resume, multi-session recordings).
+   - Event metadata: confidence score, cause attribution, impact-oriented severity.
+
+3. **Event model and report UX (follow-up)**
+   - Two-level hierarchy: episodes/bursts containing micro-events, reducing alert fatigue.
+   - Baseline/threshold explanation overlays, sensitivity presets, event filters/export.
+   - Surface confidence/cause and root-cause chains in the anomaly table and tooltips.
+
+4. **Hub and CLI integration (follow-up)**
+   - Shared detector entry point / JSON output for hub and CLI.
+   - Hub sorting/filtering by anomalies and run-to-run comparison against historical baselines.
+   - Optional live detection during recording.
+
+5. **Data evolution (see below)**
+   - Importers for logs people already have (Afterburner/RivaTuner, HWiNFO, PresentMon, CapFrameX).
+   - Sanitized export and contribution workflow for a community benchmark corpus.
+
+### v1 exit criteria
+
+- All synthetic regression and injection-evaluation tests pass with deterministic output.
+- Measured recall/false-alarm rate on the archive plus community corpus; target false alarms <= ~1/hour
+  on normal gameplay at balanced sensitivity.
+- Detector runtime within budget on 50k+ sample runs (~150 ms target in Node/browser).
+- No recordings, personal paths, or telemetry in the public repo.
+- New event types and fields documented in README; archive recordings still render cleanly.
+
+## v2 milestone — tiny learned residual model
+
+Only after v1 is measurable and stable:
+
+- A small self-supervised residual/one-class model (offline-trained, quantized weights <= 100 KB)
+  embedded in the self-contained report.
+- Predict per-block metric vectors from recent context/relational features; use prediction residual
+  as one additional anomaly score alongside deterministic detectors (not a replacement).
+- No ground-truth labels required; validated against the same v1 benchmark and must improve
+  precision/recall without increasing false alarms. Deterministic inference, no runtime deps.
+
+## Community data strategy
+
+The goal is more diverse recordings (games, GPUs, drivers, sample rates) without turning Pols into a
+telemetry service or committing personal data.
+
+### Principles
+
+- **No automatic upload.** Users explicitly export/contribute files.
+- **Sanitized by default.** Export tool strips/redacts labels, notes, and exact timestamps; keep only
+  what detection needs plus optional hardware/game/driver metadata supplied by the contributor.
+- **Recordings stay out of the main repo.** Use a separate corpus location (e.g. `pols-corpus` repo,
+  release assets, or an opt-in shared folder) with a manifest, hashes, license (e.g. CC0/CC-BY), and
+  removal process.
+- **Provenance and splits.** Record source tool/format, GPU model/vendor/driver, game/version, settings,
+  sample interval, and whether anomalies were user-labeled or synthetically injected. Split evaluation
+  by GPU/game so tuning doesn't overfit one machine.
+
+### Low-friction collection options
+
+1. **Import existing logs first.** Many players already have MSI Afterburner/RivaTuner hardware logs,
+   HWiNFO CSVs, PresentMon CSVs, CapFrameX exports, or Adrenalin CSV/FrameTime logs. Importers let them
+   contribute without installing Pols. (Adrenalin import already exists.)
+2. **GitHub Discussions / issue form.** A "Share a log" template with privacy checklist and upload
+   instructions; maintainers normalize accepted logs into the corpus.
+3. **Community outreach.** Hardware/performance and game-specific communities where users already post
+   stutter/thermal logs; ask for anonymized logs and offer a short summary of what Pols found.
+4. **Opt-in labeled feedback in reports.** Local feedback (correct / false positive / wrong type)
+   exported on demand gives real labels without a backend.
+
+### Candidate communities and sources
+
+- Reddit: r/AMD, r/pcgaming, r/PCGamingTechSupport, r/OptimizedGaming, r/buildapc, r/overclocking,
+  r/Starfield and other game-specific subreddits.
+- Forums: Guru3D, Overclock.net, TechPowerUp, AMD Community, Linus Tech Tips, HWiNFO forum.
+- Tool communities: CapFrameX, PresentMon, MSI Afterburner/RivaTuner, HWiNFO users (often share logs
+  when troubleshooting stutter/cooling issues).
+- Modding/PC tuning Discords and small benchmarking creators; direct outreach yields higher-quality,
+  labeled recordings than cold posts.
+- Public data: Kaggle FPS benchmarks exist (mostly summary hardware/FPS tables, not per-sample
+  telemetry), so raw time-series logs will mostly need to come from contributors and tool communities.

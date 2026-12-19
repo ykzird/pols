@@ -277,7 +277,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
     return Math.min(T.length - 1, lo);
   }
-  function detectAnomalies(T, S, cols) {
+  function detectAnomalies(T, S, cols, run) {
     const N = T.length;
     const out = { events: [], counts: { high: 0, med: 0, low: 0, total: 0 } };
     if (N < 8) return out;
@@ -302,6 +302,46 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     const blockOf = new Int32Array(N);
     for (let i = 0; i < N; i++) blockOf[i] = Math.min(M - 1, Math.floor(i / blockSamples));
 
+    // session segmentation at large timestamp gaps (suspend/resume)
+    const GAP_MS = Math.max(5000, dt * 10);
+    const sessionOf = new Int32Array(N);
+    const sessStart = [], sessEnd = [];
+    {
+      let s = 0, sid = 0;
+      for (let i = 0; i < N; i++) {
+        if (i > 0 && T[i] - T[i - 1] > GAP_MS) { sessStart.push(s); sessEnd.push(i - 1); s = i; sid++; }
+        sessionOf[i] = sid;
+      }
+      sessStart.push(s); sessEnd.push(N - 1);
+    }
+    const blockSession = new Int32Array(M);
+    const blockGap = new Uint8Array(M);
+    const blockTime = new Float64Array(M);
+    for (let k = 0; k < M; k++) {
+      const s = k * blockSamples, e = Math.min(N, s + blockSamples);
+      blockSession[k] = sessionOf[s];
+      blockTime[k] = T[s];
+      for (let i = s + 1; i < e; i++) if (sessionOf[i] !== sessionOf[i - 1]) { blockGap[k] = 1; break; }
+    }
+    const blockSessStart = new Int32Array(M), blockSessEnd = new Int32Array(M);
+    for (let ks = 0; ks < M;) {
+      let ke = ks; const sid = blockSession[ks];
+      while (ke + 1 < M && blockSession[ke + 1] === sid) ke++;
+      for (let k = ks; k <= ke; k++) { blockSessStart[k] = ks; blockSessEnd[k] = ke; }
+      ks = ke + 1;
+    }
+    // virtual relational metrics
+    const virtArr = new Map(), virtMeta = new Map();
+    if (colIdx.gpu_hotspot !== undefined && colIdx.gpu_temp !== undefined) {
+      const h = S[colIdx.gpu_hotspot], t = S[colIdx.gpu_temp];
+      const d = new Float64Array(N);
+      for (let i = 0; i < N; i++) { const x = h[i], y = t[i]; d[i] = (x === x && y === y && isFinite(x) && isFinite(y)) ? x - y : NaN; }
+      virtArr.set('hotspot_delta', d);
+      virtMeta.set('hotspot_delta', { key: 'hotspot_delta', label: 'Hotspot − GPU temp', unit: '°C', decimals: 1 });
+    }
+    const getArr = key => virtArr.has(key) ? virtArr.get(key) : (colIdx[key] === undefined ? null : S[colIdx[key]]);
+    const hasKey = key => virtArr.has(key) || colIdx[key] !== undefined;
+
     const medianRange = (arr, from, to) => {
       let n = 0;
       for (let i = from; i <= to; i++) { const v = arr[i]; if (v === v && isFinite(v)) n++; }
@@ -317,11 +357,11 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     const colBlock = new Map();
     function getBlocks(key) {
       if (colBlock.has(key)) return colBlock.get(key);
-      const ci = colIdx[key];
-      if (ci === undefined) { colBlock.set(key, null); return null; }
-      const arr = S[ci];
+      const arr = getArr(key);
+      if (!arr) { colBlock.set(key, null); return null; }
       const blocks = new Float64Array(M).fill(NaN);
       for (let k = 0; k < M; k++) {
+        if (blockGap[k]) continue;
         const s = k * blockSamples, e = Math.min(N, s + blockSamples);
         let n = 0;
         for (let i = s; i < e; i++) { const v = arr[i]; if (v === v && isFinite(v)) scratch[n++] = v; }
@@ -333,37 +373,65 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       return blocks;
     }
     const baseCache = new Map();
-    function getGlobalBaseline(key, blocks) {
-      const vals = [];
-      for (let k = 0; k < M; k++) { const v = blocks[k]; if (v === v && isFinite(v)) vals.push(v); }
-      if (vals.length < 3) return null;
+    function statOf(vals) {
       vals.sort((a, b) => a - b);
       const n = vals.length;
       const med = (n & 1) ? vals[n >> 1] : (vals[(n >> 1) - 1] + vals[n >> 1]) / 2;
       for (let j = 0; j < n; j++) vals[j] = Math.abs(vals[j] - med);
       vals.sort((a, b) => a - b);
       const madV = (n & 1) ? vals[n >> 1] : (vals[(n >> 1) - 1] + vals[n >> 1]) / 2;
-      return { base: new Float64Array(M).fill(med), mad: new Float64Array(M).fill(madV) };
+      return { med, mad: madV };
     }
-    function getBaseline(key, sparse) {
-      const ck = sparse ? key + '|global' : key;
-      if (baseCache.has(ck)) return baseCache.get(ck);
-      const blocks = getBlocks(key);
-      if (!blocks) { baseCache.set(ck, null); return null; }
-      if (sparse) {
-        // Adrenalin frame-time/stutter columns contain long gaps; a local rolling
-        // window can be all anomaly burst, so use the whole-run robust baseline instead.
-        const g = getGlobalBaseline(key, blocks);
-        baseCache.set(ck, g);
-        return g;
+    function computeGlobalBaseline(blocks, mask) {
+      const all = [];
+      for (let k = 0; k < M; k++) { const v = blocks[k]; if (v === v && isFinite(v) && !(mask && mask[k])) all.push(v); }
+      if (all.length < 3) return null;
+      const g = statOf(all);
+      const base = new Float64Array(M).fill(g.med), mad = new Float64Array(M).fill(g.mad);
+      let ks = 0;
+      while (ks < M) {
+        let ke = ks; const sid = blockSession[ks];
+        while (ke + 1 < M && blockSession[ke + 1] === sid) ke++;
+        const vals = [];
+        for (let k = ks; k <= ke; k++) { const v = blocks[k]; if (v === v && isFinite(v) && !(mask && mask[k])) vals.push(v); }
+        if (vals.length >= 3) {
+          const st = statOf(vals);
+          for (let k = ks; k <= ke; k++) { base[k] = st.med; mad[k] = st.mad; }
+        }
+        ks = ke + 1;
       }
+      return { base, mad };
+    }
+    function computeRollingBaseline(blocks, mask) {
       const base = new Float64Array(M).fill(NaN), mad = new Float64Array(M).fill(NaN);
       const vals = new Float64Array(2 * winBlocks + 1);
+      let globalStat = null, globalDone = false;
+      const globalFallback = () => {
+        if (!globalDone) {
+          globalDone = true;
+          const a = [];
+          for (let j = 0; j < M; j++) { const v = blocks[j]; if (v === v && isFinite(v) && !(mask && mask[j])) a.push(v); }
+          globalStat = a.length >= 3 ? statOf(a) : null;
+        }
+        return globalStat;
+      };
+      const sessFallback = new Map();
+      const fallback = k => {
+        const sid = blockSession[k];
+        if (sessFallback.has(sid)) return sessFallback.get(sid);
+        const a = [];
+        for (let j = blockSessStart[k]; j <= blockSessEnd[k]; j++) { const v = blocks[j]; if (v === v && isFinite(v) && !(mask && mask[j])) a.push(v); }
+        let st = a.length >= 3 ? statOf(a) : null;
+        if (!st) st = globalFallback();
+        sessFallback.set(sid, st);
+        return st;
+      };
       for (let k = 0; k < M; k++) {
-        const lo = Math.max(0, k - winBlocks), hi = Math.min(M - 1, k + winBlocks);
+        if (blockGap[k]) continue;
+        const lo = Math.max(blockSessStart[k], k - winBlocks), hi = Math.min(blockSessEnd[k], k + winBlocks);
         let n = 0;
-        for (let j = lo; j <= hi; j++) { const v = blocks[j]; if (v === v && isFinite(v)) vals[n++] = v; }
-        if (n < 3) continue;
+        for (let j = lo; j <= hi; j++) { const v = blocks[j]; if (v === v && isFinite(v) && !(mask && mask[j])) vals[n++] = v; }
+        if (n < 3) { const fb = fallback(k); if (fb) { base[k] = fb.med; mad[k] = fb.mad; } continue; }
         const sorted = vals.subarray(0, n).sort();
         const med = (n & 1) ? sorted[n >> 1] : (sorted[(n >> 1) - 1] + sorted[n >> 1]) / 2;
         base[k] = med;
@@ -371,8 +439,16 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
         const ad = vals.subarray(0, n).sort();
         mad[k] = (n & 1) ? ad[n >> 1] : (ad[(n >> 1) - 1] + ad[n >> 1]) / 2;
       }
-      const res = { base, mad };
-      baseCache.set(ck, res);
+      return { base, mad };
+    }
+    function getBaseline(key, sparse, mask) {
+      const ck = sparse ? key + '|global' : key;
+      if (!mask && baseCache.has(ck)) return baseCache.get(ck);
+      const blocks = getBlocks(key);
+      if (!blocks) { if (!mask) baseCache.set(ck, null); return null; }
+      // sparse columns (Adrenalin stutter) use a whole-run robust baseline; with gaps it is computed per session
+      const res = sparse ? computeGlobalBaseline(blocks, mask) : computeRollingBaseline(blocks, mask);
+      if (!mask) baseCache.set(ck, res);
       return res;
     }
     // run-level block percentiles -> adaptive activity gates (portable across GPUs/games)
@@ -400,8 +476,8 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       { key: 'gpu_sclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 400, activeFrac: 0.60, absMin: 500, rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70 },
       { key: 'gpu_mclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 800, activeFrac: 0.60, absMin: 80,  rel: 0.05, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75 },
       { key: 'gpu_voltage', kind: 'drop',  type: 'gpu_voltage_drop', activeFloor: 900, activeFrac: 0.70, absMin: 120, rel: 0.10, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, supportOnly: true },
-      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.40, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70 },
-      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true },
+      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.40, noiseCapRel: 0.55, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70 },
+      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, noiseCapRel: 0.55, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true },
       { key: 'frametime',   kind: 'spike', type: 'stutter', activeFloor: 3,   activeFrac: 0.50, absMin: 8,   rel: 0.80, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'micro_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 20,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'heavy_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 10,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
@@ -411,9 +487,11 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       { key: 'cpu_power',   kind: 'drop',  type: 'cpu_throttle', activeFloor: 20, activeFrac: 0.35, absMin: 15, rel: 0.25, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, requireCpuActive: true },
       { key: 'gpu_fan',     kind: 'drop',  type: 'fan_anomaly', activeFloor: 250, activeFrac: 0.25, absMin: 200, rel: 0.50, minDurMs: Math.max(500, dt * 1.5), recoverFrac: 0.70, requireGpuActive: true, requireWarm: true },
       { key: 'gpu_hotspot', kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 10, rel: 0.12, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true },
-      { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true }
+      { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true },
+      { key: 'hotspot_delta', kind: 'spike', type: 'cooling_anomaly', activeFloor: 5, activeFrac: 0, absMin: 8, rel: 0.25, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true }
     ];
     function colMeta(key) {
+      if (virtMeta.has(key)) return virtMeta.get(key);
       const c = cols[colIdx[key]];
       return { key, label: c ? (c.label || key) : key, unit: c ? (c.unit || '') : '', decimals: c && c.decimals !== undefined ? c.decimals : undefined };
     }
@@ -446,46 +524,60 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     }
 
     const hits = [];
-    for (const sig of SIGNALS) {
-      const ci = colIdx[sig.key];
-      if (ci === undefined) continue;
-      const arr = S[ci];
-      const bl = getBaseline(sig.key, !!sig.allowSparse);
-      if (!bl) continue;
+    function evaluateSignal(sig, bl) {
+      const arr = getArr(sig.key);
+      if (!arr || !bl) return [];
       const sc = getScale(sig.key);
       const activeMin = Math.max(sig.activeFloor || 0, (sig.activeFrac || 0) * (sc ? sc.p90 : 0));
       const { base, mad } = bl;
+      const sigThr = (b, sigma) => {
+        let noise = 3.5 * sigma;
+        if (sig.noiseCapRel) noise = Math.min(noise, sig.noiseCapRel * Math.abs(b));
+        return Math.max(sig.absMin, sig.rel * Math.abs(b), noise);
+      };
       const flag = new Uint8Array(N);
       for (let k = 0; k < M; k++) {
+        if (blockGap[k]) continue;
         const b = base[k];
         if (!(b === b && isFinite(b))) continue;
         if (b < activeMin) continue;
         const sigma = mad[k] === mad[k] ? 1.4826 * mad[k] : 0;
-        const thr = Math.max(sig.absMin, sig.rel * Math.abs(b), 3.5 * sigma);
+        const thr = sigThr(b, sigma);
         const s = k * blockSamples, e = Math.min(N, s + blockSamples);
         for (let i = s; i < e; i++) {
           const v = arr[i]; if (!(v === v && isFinite(v))) continue;
           if (sig.kind === 'drop' ? (b - v) >= thr : (v - b) >= thr) flag[i] = 1;
         }
       }
-      // extract runs, bridging short NaN holes (FPS/frame readings can be missing per sample)
+      // extract runs, bridging short NaN holes (never across timestamp gaps)
+      const res = [];
       let i = 0;
       while (i < N) {
         if (!flag[i]) { i++; continue; }
         const s = i;
         let last = i; i++;
         while (i < N) {
+          if (sessionOf[i] !== sessionOf[i - 1]) break;
           if (flag[i]) { last = i; i++; continue; }
           const v = arr[i];
-          if (v === v && isFinite(v)) break; // finite normal value ends the run
-          let j = i + 1; while (j < N && !flag[j] && !(arr[j] === arr[j] && isFinite(arr[j]))) j++;
-          if (j < N && flag[j] && (T[j] - T[last]) <= BRIDGE_MS) { last = j; i = j + 1; continue; }
+          if (v === v && isFinite(v)) {
+            // bridge a brief finite recovery (jittery FPS samples) within a few sample intervals
+            const lim = Math.min(BRIDGE_MS, dt * 4.01);
+            let j = i + 1;
+            while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && (T[j] - T[last]) <= lim) j++;
+            if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= lim) { last = j; i = j + 1; continue; }
+            break; // finite normal value ends the run
+          }
+          let j = i + 1; while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && !(arr[j] === arr[j] && isFinite(arr[j]))) j++;
+          if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= BRIDGE_MS) { last = j; i = j + 1; continue; }
           break;
         }
         const e = last;
+        if (sessionOf[s] !== sessionOf[e]) continue;
         const runDur = (T[e] - T[s]) + dt;
         if (runDur < sig.minDurMs - 1e-6) continue;
-        if (T[s] < T0 + EDGE_MS || T[e] > T1 - EDGE_MS) continue;
+        const sid = sessionOf[s];
+        if (T[s] < T[sessStart[sid]] + EDGE_MS || T[e] > T[sessEnd[sid]] - EDGE_MS) continue;
         let extreme = sig.kind === 'drop' ? Infinity : -Infinity, exIdx = s;
         for (let j = s; j <= e; j++) {
           const v = arr[j]; if (v !== v || !isFinite(v)) continue;
@@ -494,13 +586,14 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
         if (!isFinite(extreme)) continue;
         const k0 = blockOf[exIdx], b0 = base[k0];
         if (!(b0 === b0 && isFinite(b0)) || b0 < activeMin) continue;
-        const thr0 = Math.max(sig.absMin, sig.rel * Math.abs(b0), mad[k0] === mad[k0] ? 3.5 * 1.4826 * mad[k0] : 0);
+        const thr0 = sigThr(b0, mad[k0] === mad[k0] ? 1.4826 * mad[k0] : 0);
         // bracket / recovery gate: pre & post medians must look like the active baseline
         const spanN = Math.max(1, Math.round(BRACKET_MS / dt));
-        const preS = Math.max(0, s - spanN), postE = Math.min(N - 1, e + spanN);
+        const preS = Math.max(sessStart[sessionOf[s]], s - spanN);
+        const postE = Math.min(sessEnd[sessionOf[e]], e + spanN);
         let pre = medianRange(arr, preS, s - 1), post = medianRange(arr, e + 1, postE);
         if (sig.allowSparse) {
-          // Adrenalin frame-time/stutter columns have multi-second holes; fall back to the
+          // sparse frame-time/stutter columns have multi-second holes; fall back to the
           // rolling baseline when an event has no finite neighbours on one side.
           if (!isFinite(pre)) pre = b0;
           if (!isFinite(post)) post = b0;
@@ -517,15 +610,41 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
         if (sig.requireCpuActive && !cpuActive(preS, s, e, postE)) continue;
         if (sig.requireWarm && !gpuWarm(preS, s, e, postE)) continue;
         const meta = colMeta(sig.key);
-        hits.push({
+        res.push({
           key: sig.key, kind: sig.kind, s, e, start: T[s], end: T[e] + dt,
           base: b0, value: extreme, exIdx, thr: thr0,
           delta: sig.kind === 'drop' ? b0 - extreme : extreme - b0,
           relDrop: sig.kind === 'drop' ? (b0 - extreme) / Math.max(1e-9, Math.abs(b0)) : (extreme - b0) / Math.max(1e-9, Math.abs(b0), sig.absMin || 0),
           label: meta.label, unit: meta.unit, decimals: meta.decimals,
-          type: sig.type,
-          signal: sig
+          type: sig.type, signal: sig
         });
+      }
+      return res;
+    }
+    // two-pass baseline: mask first-pass hits and re-evaluate against a cleaned baseline
+    const padBlocks = Math.max(1, Math.round(Math.max(BRACKET_MS, BLOCK_MS) / BLOCK_MS));
+    for (const sig of SIGNALS) {
+      if (!hasKey(sig.key)) continue;
+      const sparse = !!sig.allowSparse;
+      const bl = getBaseline(sig.key, sparse);
+      if (!bl) continue;
+      const h1 = evaluateSignal(sig, bl);
+      if (!h1.length) continue;
+      const mask = new Uint8Array(M);
+      for (const h of h1) {
+        const bIdx = blockOf[h.s], sid = blockSession[bIdx];
+        const k0 = Math.max(0, bIdx - padBlocks), k1 = Math.min(M - 1, blockOf[h.e] + padBlocks);
+        for (let k = k0; k <= k1; k++) if (blockSession[k] === sid) mask[k] = 1;
+      }
+      const bl2 = getBaseline(sig.key, sparse, mask);
+      if (!bl2) { for (const h of h1) hits.push(h); continue; }
+      const h2 = evaluateSignal(sig, bl2);
+      if (!h2.length) { for (const h of h1) hits.push(h); continue; }
+      for (const h of h2) hits.push(h);
+      for (const h of h1) {
+        let dup = false;
+        for (const q of h2) if (h.s <= q.e && h.e >= q.s) { dup = true; break; }
+        if (!dup) hits.push(h);
       }
     }
 
@@ -547,12 +666,15 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     const TYPE_LABEL = {
       perf_dip: 'GPU performance dip', gpu_usage_drop: 'GPU usage drop', gpu_power_drop: 'GPU power drop',
       gpu_clock_drop: 'GPU clock drop', gpu_voltage_drop: 'GPU voltage drop', fps_drop: 'FPS drop',
-      vram_drop: 'VRAM drop', stutter: 'Stutter spike', cpu_throttle: 'CPU throttle', cpu_thermal: 'CPU thermal spike',
-      fan_anomaly: 'Fan anomaly', thermal_spike: 'Thermal spike', bad_sample: 'Bad sample'
+      vram_drop: 'VRAM drop', slow_drift: 'Slow memory growth', stutter: 'Stutter spike',
+      cpu_throttle: 'CPU throttle', cpu_thermal: 'CPU thermal spike', fan_anomaly: 'Fan anomaly',
+      thermal_spike: 'Thermal spike', cooling_anomaly: 'Cooling delta spike', bad_sample: 'Bad sample'
     };
-    const KEY_ORDER = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage', 'fps', 'fps99', 'frametime', 'frame_ms', 'micro_stutter', 'heavy_stutter', 'gpu_vram', 'cpu_usage', 'cpu_freq', 'cpu_temp', 'cpu_power', 'gpu_hotspot', 'gpu_temp', 'gpu_fan'];
+    const KEY_ORDER = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage', 'fps', 'fps99', 'frametime', 'frame_ms', 'micro_stutter', 'heavy_stutter', 'gpu_vram', 'cpu_usage', 'cpu_freq', 'cpu_temp', 'cpu_power', 'gpu_hotspot', 'gpu_temp', 'hotspot_delta', 'gpu_fan'];
     const CPU_KEYS = new Set(['cpu_freq', 'cpu_temp', 'cpu_power']);
     const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter']);
+    const THERMAL_KEYS = new Set(['gpu_hotspot', 'gpu_temp', 'hotspot_delta']);
+    const GPU_PERF_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage']);
     const SEV_COLOR = { high: '#ff5c4d', med: '#ffd166', low: '#5ec8ff' };
     let eid = 0;
     for (const c of clusters) {
@@ -568,10 +690,12 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       const hasCpu = metas.some(m => CPU_KEYS.has(m.key));
       const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key));
       const hasPerf = metas.some(m => !CPU_KEYS.has(m.key) && !STUTTER_KEYS.has(m.key) && !m.signal.supportOnly);
+      const hasCooling = metas.some(m => m.key === 'hotspot_delta');
       let type;
       if (metas.length >= 2) {
         if (hasCpu && !hasPerf && !hasStutter) type = metas.some(m => m.key === 'cpu_freq' || m.key === 'cpu_power') ? 'cpu_throttle' : 'cpu_thermal';
         else if (hasStutter && !hasPerf) type = 'stutter';
+        else if (hasCooling && metas.every(m => THERMAL_KEYS.has(m.key))) type = 'cooling_anomaly';
         else type = 'perf_dip';
       } else type = metas[0].type;
       let start = c.start, end = c.end;
@@ -580,11 +704,11 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       const maxRatio = Math.max.apply(null, metas.map(m => m.delta / Math.max(1e-9, m.thr)));
       let severity;
       if (type === 'perf_dip') severity = (metas.length >= 3 || maxRel >= 0.65) ? 'high' : (metas.length >= 2 || maxRel >= 0.45) ? 'med' : 'low';
-      else if (type === 'thermal_spike' || type === 'cpu_thermal' || type === 'cpu_throttle') severity = maxRatio >= 1.8 ? 'high' : maxRatio >= 1.2 ? 'med' : 'low';
+      else if (type === 'thermal_spike' || type === 'cpu_thermal' || type === 'cpu_throttle' || type === 'cooling_anomaly') severity = maxRatio >= 1.8 ? 'high' : maxRatio >= 1.2 ? 'med' : 'low';
       else if (type === 'stutter') severity = maxRatio >= 2.5 ? 'high' : maxRatio >= 1.5 ? 'med' : 'low';
       else severity = maxRel >= 0.65 ? 'high' : maxRel >= 0.35 ? 'med' : 'low';
-      const color = (type === 'thermal_spike' || type === 'cpu_thermal' || type === 'cpu_throttle') ? '#ff9f43'
-        : type === 'bad_sample' ? '#c792ea' : type === 'stutter' ? '#ff6b9d' : SEV_COLOR[severity];
+      const color = (type === 'thermal_spike' || type === 'cpu_thermal' || type === 'cpu_throttle' || type === 'cooling_anomaly') ? '#ff9f43'
+        : type === 'bad_sample' || type === 'slow_drift' ? '#c792ea' : type === 'stutter' ? '#ff6b9d' : SEV_COLOR[severity];
       const startIdx = anLowerBoundIdx(T, start);
       const endIdx = Math.max(startIdx, anLowerBoundIdx(T, end - 1e-6));
       const ev = {
@@ -598,6 +722,190 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       ev.summary = ev.metrics.map(anFmtDelta).join(' · ');
       out.events.push(ev);
     }
+
+    // slow memory drift / leak detection (separate from short performance clusters)
+    (function detectSlowDrift() {
+      const candidates = [];
+      // maxRate (units/s) rejects fast scene-loading ramps; only genuinely slow growth qualifies
+      if (hasKey('gpu_vram')) candidates.push({ key: 'gpu_vram', absMin: 800, relMin: 0.10, maxRate: 12 });
+      if (hasKey('ram_pct')) candidates.push({ key: 'ram_pct', absMin: 5, relMin: 0.08, maxRate: 0.15 });
+      else if (hasKey('ram_used')) candidates.push({ key: 'ram_used', absMin: 800, relMin: 0.10, maxRate: 12 });
+      const D = T1 - T0;
+      if (D < 120000) return;
+      const minLen = Math.max(120000, Math.min(D * 0.25, 300000));
+      const maxLen = Math.max(minLen, Math.min(D, 600000));
+      const lengths = [];
+      for (const L of [minLen, minLen * 2, maxLen]) {
+        const v = Math.min(maxLen, L);
+        if (v >= minLen - 1 && !lengths.some(x => Math.abs(x - v) < 1000)) lengths.push(v);
+      }
+      function medianOfSlice(arr, lo, hi) {
+        const a = arr.slice(lo, hi).sort((x, y) => x - y);
+        const n = a.length;
+        return (n & 1) ? a[n >> 1] : (a[(n >> 1) - 1] + a[n >> 1]) / 2;
+      }
+      function olsFit(xs, ys, keep) {
+        let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (let i = 0; i < xs.length; i++) {
+          if (keep && !keep[i]) continue;
+          const x = xs[i], y = ys[i];
+          n++; sx += x; sy += y; sxx += x * x; sxy += x * y;
+        }
+        if (n < 8) return null;
+        const den = n * sxx - sx * sx;
+        if (!(Math.abs(den) > 1e-12)) return null;
+        const b = (n * sxy - sx * sy) / den;
+        const a = (sy - b * sx) / n;
+        const my = sy / n;
+        let sse = 0, sst = 0;
+        for (let i = 0; i < xs.length; i++) {
+          if (keep && !keep[i]) continue;
+          const r = ys[i] - (a + b * xs[i]);
+          sse += r * r;
+          const d = ys[i] - my;
+          sst += d * d;
+        }
+        const r2 = sst > 1e-12 ? 1 - sse / sst : 1;
+        return { a, b, r2, n };
+      }
+      function fitTrend(blocks, k0, k1) {
+        const ts = [], ys = [];
+        for (let k = k0; k <= k1; k++) {
+          const v = blocks[k];
+          if (v === v && isFinite(v)) { ts.push(blockTime[k]); ys.push(v); }
+        }
+        const n = ys.length;
+        if (n < 10) return null;
+        const t0 = ts[0], t1 = ts[n - 1], spanMs = t1 - t0;
+        if (spanMs < 120000) return null;
+        const xs = new Array(n);
+        for (let i = 0; i < n; i++) xs[i] = (ts[i] - t0) / 1000;
+        let fit = olsFit(xs, ys, null);
+        if (!fit) return null;
+        let finalKeep = null;
+        const resid = new Array(n), devs = new Array(n);
+        for (let i = 0; i < n; i++) resid[i] = ys[i] - (fit.a + fit.b * xs[i]);
+        const medRes = medianOfSlice(resid, 0, n);
+        for (let i = 0; i < n; i++) devs[i] = Math.abs(resid[i] - medRes);
+        const madRes = medianOfSlice(devs, 0, n);
+        if (madRes > 1e-9) {
+          const lim = 3.5 * 1.4826 * madRes;
+          const keep = new Uint8Array(n);
+          let kept = 0;
+          for (let i = 0; i < n; i++) if (Math.abs(resid[i] - medRes) <= lim) { keep[i] = 1; kept++; }
+          if (kept >= Math.max(8, Math.ceil(n * 0.6)) && kept < n) {
+            const f2 = olsFit(xs, ys, keep);
+            if (f2) { fit = f2; finalKeep = keep; }
+          }
+        }
+        if (!(fit.r2 >= 0.80)) return null;
+        const fitStart = fit.a, fitEnd = fit.a + fit.b * xs[n - 1];
+        const delta = fitEnd - fitStart;
+        if (!(delta > 0)) return null;
+        const ky = [];
+        for (let i = 0; i < n; i++) if (!finalKeep || finalKeep[i]) ky.push(ys[i]);
+        const m = ky.length;
+        if (m < 8) return null;
+        const c1 = m >> 2, c2 = m >> 1, c3 = (3 * m) >> 2;
+        const q0 = medianOfSlice(ky, 0, c1), q1 = medianOfSlice(ky, c1, c2), q2 = medianOfSlice(ky, c2, c3), q3 = medianOfSlice(ky, c3, m);
+        if (!(q0 < q1 && q1 < q2 && q2 < q3)) return null;
+        const qSpan = q3 - q0;
+        if (!(qSpan > 0)) return null;
+        const margin = 0.05 * qSpan;
+        if (q1 - q0 < margin || q2 - q1 < margin || q3 - q2 < margin) return null;
+        if (qSpan < 0.5 * delta) return null;
+        return { fitStart, fitEnd, delta, r2: fit.r2, spanMs };
+      }
+      for (const cfg of candidates) {
+        const blocks = getBlocks(cfg.key);
+        if (!blocks) continue;
+        const arr = getArr(cfg.key);
+        if (!arr) continue;
+        const cands = [];
+        let ks = 0;
+        while (ks < M) {
+          let ke = ks; const sid = blockSession[ks];
+          while (ke + 1 < M && blockSession[ke + 1] === sid) ke++;
+          for (const L of lengths) {
+            const stepMs = Math.max(15000, L / 4);
+            let k0 = ks;
+            while (k0 <= ke) {
+              const v0 = blocks[k0];
+              if (!(v0 === v0 && isFinite(v0))) { k0++; continue; }
+              const tStart = blockTime[k0];
+              let k1 = k0;
+              while (k1 < ke && blockTime[k1] - tStart < L) k1++;
+              if (blockTime[k1] - tStart < L - 1) break;
+              const fit = fitTrend(blocks, k0, k1);
+              if (fit) {
+                const thr = Math.max(cfg.absMin, cfg.relMin * Math.abs(fit.fitStart));
+                const rate = fit.delta / Math.max(1, fit.spanMs / 1000);
+                if (fit.delta >= thr && rate <= cfg.maxRate) {
+                  cands.push({ k0, k1, fit, thr, score: fit.delta / Math.max(1e-9, thr) + fit.r2 });
+                }
+              }
+              let next = k0 + 1;
+              while (next <= ke && blockTime[next] < tStart + stepMs) next++;
+              k0 = next;
+            }
+          }
+          ks = ke + 1;
+        }
+        if (!cands.length) continue;
+        cands.sort((a, b) => b.score - a.score || a.k0 - b.k0 || a.k1 - b.k1);
+        const used = new Uint8Array(cands.length);
+        const gapBlocks = Math.max(1, Math.round(15000 / BLOCK_MS));
+        for (let ci = 0; ci < cands.length; ci++) {
+          if (used[ci]) continue;
+          used[ci] = 1;
+          const best = cands[ci];
+          let gk0 = best.k0, gk1 = best.k1;
+          const sid = blockSession[best.k0];
+          let changed = true;
+          while (changed) {
+            changed = false;
+            for (let cj = 0; cj < cands.length; cj++) {
+              if (used[cj]) continue;
+              const c = cands[cj];
+              if (blockSession[c.k0] !== sid) continue;
+              if (c.k0 <= gk1 + gapBlocks && c.k1 >= gk0 - gapBlocks) {
+                used[cj] = 1; gk0 = Math.min(gk0, c.k0); gk1 = Math.max(gk1, c.k1); changed = true;
+              }
+            }
+          }
+          let useFit = best.fit, useThr = best.thr;
+          const unionFit = (gk0 !== best.k0 || gk1 !== best.k1) ? fitTrend(blocks, gk0, gk1) : best.fit;
+          if (unionFit) {
+            const uthr = Math.max(cfg.absMin, cfg.relMin * Math.abs(unionFit.fitStart));
+            const urate = unionFit.delta / Math.max(1, unionFit.spanMs / 1000);
+            if (unionFit.delta >= uthr && urate <= cfg.maxRate) { useFit = unionFit; useThr = uthr; }
+            else { gk0 = best.k0; gk1 = best.k1; }
+          } else { gk0 = best.k0; gk1 = best.k1; }
+          let startIdx = Math.max(0, gk0 * blockSamples);
+          const maxEnd = Math.min(N - 1, (gk1 + 1) * blockSamples - 1);
+          while (startIdx <= maxEnd && !(arr[startIdx] === arr[startIdx] && isFinite(arr[startIdx]))) startIdx++;
+          let endIdx = maxEnd;
+          while (endIdx >= startIdx && !(arr[endIdx] === arr[endIdx] && isFinite(arr[endIdx]))) endIdx--;
+          if (startIdx > endIdx) continue;
+          const start = T[startIdx], end = T[endIdx] + dt;
+          const delta = useFit.delta;
+          const rel = delta / Math.max(1e-9, Math.abs(useFit.fitStart));
+          const ratio = delta / Math.max(1e-9, useThr);
+          const severity = (ratio >= 2.5 || rel >= 0.30) ? 'high' : (ratio >= 1.5 || rel >= 0.15) ? 'med' : 'low';
+          const meta = colMeta(cfg.key);
+          const metrics = [{
+            key: cfg.key, label: meta.label, unit: meta.unit, decimals: meta.decimals, direction: 'up',
+            base: useFit.fitStart, value: useFit.fitEnd, delta, rel, idx: endIdx, thr: useThr
+          }];
+          const ev = {
+            id: 'ev' + (++eid), type: 'slow_drift', title: TYPE_LABEL.slow_drift, severity, color: '#c792ea',
+            start, end, dur: Math.max(dt, end - start), startIdx, endIdx, metrics
+          };
+          ev.summary = metrics.map(anFmtDelta).join(' · ');
+          out.events.push(ev);
+        }
+      }
+    })();
 
     // bad samples: implausible readings that would skew baselines/charts
     const badFlag = new Array(N);
@@ -614,8 +922,12 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     let bi = 0;
     while (bi < N) {
       if (!badFlag[bi]) { bi++; continue; }
-      let s = bi; while (bi < N && badFlag[bi]) bi++; const e = bi - 1;
-      if (T[s] < T0 + EDGE_MS || T[e] > T1 - EDGE_MS) continue;
+      const s = bi;
+      while (bi + 1 < N && badFlag[bi + 1] && sessionOf[bi + 1] === sessionOf[bi]) bi++;
+      const e = bi;
+      bi++;
+      const sid = sessionOf[s];
+      if (T[s] < T[sessStart[sid]] + EDGE_MS || T[e] > T[sessEnd[sid]] - EDGE_MS) continue;
       const keys = new Map();
       for (let j = s; j <= e; j++) for (const b of badFlag[j]) { if (!keys.has(b.key)) keys.set(b.key, { key: b.key, value: b.value, idx: j }); }
       const metrics = Array.from(keys.values()).sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key)).map(m => {
@@ -629,6 +941,47 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       ev.summary = metrics.map(anFmtDelta).join(' · ');
       out.events.push(ev);
     }
+    function causeOf(ev) {
+      const type = ev.type, keys = ev.metrics.map(m => m.key);
+      if (type === 'slow_drift') return 'memory';
+      if (type === 'bad_sample') return 'sensor';
+      if (type === 'stutter') return 'stutter';
+      if (type === 'cooling_anomaly' || type === 'thermal_spike' || type === 'fan_anomaly') return 'thermal';
+      if (type === 'cpu_throttle' || type === 'cpu_thermal') return 'cpu';
+      if (type === 'vram_drop') return 'memory';
+      if (type === 'fps_drop') return keys.some(k => GPU_PERF_KEYS.has(k)) ? 'gpu' : 'framerate';
+      if (type === 'gpu_usage_drop' || type === 'gpu_power_drop' || type === 'gpu_clock_drop' || type === 'gpu_voltage_drop') return 'gpu';
+      if (type === 'perf_dip') {
+        if (keys.some(k => GPU_PERF_KEYS.has(k))) return 'gpu';
+        if (keys.some(k => CPU_KEYS.has(k))) return 'cpu';
+        return 'system';
+      }
+      if (keys.some(k => CPU_KEYS.has(k))) return 'cpu';
+      if (keys.some(k => GPU_PERF_KEYS.has(k))) return 'gpu';
+      return 'system';
+    }
+    function confidenceOf(ev) {
+      if (ev.type === 'bad_sample') return Math.min(0.95, Math.max(0, 0.45 + 0.12 * Math.min(4, ev.metrics.length)));
+      let maxRatio = 0;
+      for (const m of ev.metrics) {
+        if (isFinite(m.delta) && isFinite(m.thr) && m.thr > 0) {
+          const r = Math.abs(m.delta) / m.thr;
+          if (r > maxRatio) maxRatio = r;
+        }
+      }
+      if (ev.type === 'slow_drift') {
+        const ratioPart = Math.min(1, Math.max(0, maxRatio / 2.5));
+        const durPart = Math.min(1, Math.max(0, ev.dur / 300000));
+        return Math.min(0.95, Math.max(0.5, 0.55 + 0.25 * ratioPart + 0.15 * durPart));
+      }
+      const ratioPart = Math.min(1, Math.max(0, (maxRatio - 1) / 2));
+      const metricPart = Math.min(1, Math.max(0, (ev.metrics.length - 1) / 3));
+      const durPart = Math.min(1, Math.max(0, Math.log10(1 + Math.max(0, ev.dur) / 100) / 2));
+      let c = 0.35 + 0.30 * ratioPart + 0.20 * metricPart + 0.15 * durPart;
+      if (!isFinite(c)) c = 0.5;
+      return Math.min(0.98, Math.max(0.05, c));
+    }
+    for (const ev of out.events) { ev.cause = causeOf(ev); ev.confidence = confidenceOf(ev); }
     out.events.sort((a, b) => a.start - b.start);
     out.counts.total = out.events.length;
     for (const ev of out.events) out.counts[ev.severity]++;
@@ -1064,14 +1417,16 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       for (const ev of ch.anomalies) {
         if (ev.end < a || ev.start > b) continue;
         for (const m of ev.metrics) {
-          const s = ch.series.find(q => q.key === m.key);
-          if (!s || !s.visible) continue;
-          const ti = m.idx; if (ti < 0 || ti >= N) continue;
-          const t = T[ti]; if (t < a || t > b) continue;
-          const v = s.data[ti]; if (!(v === v && isFinite(v))) continue;
-          ctx.beginPath(); ctx.arc(X(t), Y(v), 3.6, 0, Math.PI * 2);
-          ctx.fillStyle = '#0b0e14'; ctx.fill();
-          ctx.lineWidth = 1.8; ctx.strokeStyle = ev.color; ctx.stroke();
+          for (const mk of anMetricKeys(m)) {
+            const s = ch.series.find(q => q.key === mk);
+            if (!s || !s.visible) continue;
+            const ti = m.idx; if (ti < 0 || ti >= N) continue;
+            const t = T[ti]; if (t < a || t > b) continue;
+            const v = s.data[ti]; if (!(v === v && isFinite(v))) continue;
+            ctx.beginPath(); ctx.arc(X(t), Y(v), 3.6, 0, Math.PI * 2);
+            ctx.fillStyle = '#0b0e14'; ctx.fill();
+            ctx.lineWidth = 1.8; ctx.strokeStyle = ev.color; ctx.stroke();
+          }
         }
       }
       ctx.restore();
@@ -1125,7 +1480,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       durEl.style.color = '#8290a8'; durEl.style.fontWeight = '400';
       h.appendChild(durEl);
       box.appendChild(h);
-      const rel = ev.metrics.filter(m => chartKeys.has(m.key));
+      const rel = ev.metrics.filter(m => anMetricKeys(m).some(k => chartKeys.has(k)));
       (rel.length ? rel : ev.metrics).forEach(m => box.appendChild(el('div', 'tad', anFmtDelta(m))));
       tooltip.appendChild(box);
     });
@@ -1454,6 +1809,9 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
   tlRO.observe(tlCanvas.parentElement);
 
   // ---------- anomaly summary + chart annotation ----------
+  // Derived anomaly metrics map to the real chart columns they summarize.
+  const AN_KEY_ALIAS = { hotspot_delta: ['gpu_hotspot', 'gpu_temp'] };
+  const anMetricKeys = m => AN_KEY_ALIAS[m.key] || [m.key];
   const anomalies = detectAnomalies(T, S, cols, run);
   let anomalyRows = [];
   function sevLabel(ev) {
@@ -1463,7 +1821,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     const sevRank = { high: 3, med: 2, low: 1 };
     for (const ch of charts) {
       const keys = new Set(ch.series.map(s => s.key));
-      ch.anomalies = anomalies.events.filter(ev => ev.metrics.some(m => keys.has(m.key)));
+      ch.anomalies = anomalies.events.filter(ev => ev.metrics.some(m => anMetricKeys(m).some(k => keys.has(k))));
       let best = null;
       for (const ev of ch.anomalies) if (!best || sevRank[ev.severity] > sevRank[best.severity]) best = ev;
       ch.badgeColor = best ? best.color : '#ff5c4d';
@@ -1506,7 +1864,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
         if (!t) { t = { type: ev.type, label: ev.title, color: ev.color, count: 0 }; byType.set(ev.type, t); }
         t.count++;
       }
-      const order = ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'gpu_voltage_drop', 'fps_drop', 'vram_drop', 'stutter', 'cpu_throttle', 'cpu_thermal', 'fan_anomaly', 'thermal_spike', 'bad_sample'];
+      const order = ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'gpu_voltage_drop', 'fps_drop', 'vram_drop', 'slow_drift', 'stutter', 'cpu_throttle', 'cpu_thermal', 'fan_anomaly', 'thermal_spike', 'cooling_anomaly', 'bad_sample'];
       Array.from(byType.values()).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).forEach(t => {
         const s = el('span', 'antype');
         const dot = el('span', 'dot'); dot.style.background = t.color;
