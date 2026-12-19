@@ -25,7 +25,10 @@ if (start < 0 || end < 0 || end <= start) {
   console.error('Could not locate anomaly detector in web/report.html');
   process.exit(2);
 }
-const detect = new Function('T', 'S', 'cols', 'run', html.slice(start, end) + '\nreturn detectAnomalies(T,S,cols,run);');
+const detectorSrc = html.slice(start, end);
+const detect = new Function('T', 'S', 'cols', 'run', detectorSrc + '\nreturn detectAnomalies(T,S,cols,run);');
+const detectWithOpts = new Function('T', 'S', 'cols', 'run', 'opts', detectorSrc + '\nreturn detectAnomalies(T,S,cols,run,opts);');
+const anHelpers = new Function(detectorSrc + '\nreturn { anScoreEvents, anBuildEpisodes, anImpactOf, anCauseLabel, anMetricRatio };')();
 
 function col(key, label, unit, decimals) {
   return { key, label: label || key, unit: unit || '', decimals: decimals === undefined ? 1 : decimals, chart: true };
@@ -388,6 +391,93 @@ test('missing-column run (gpu_usage only) does not crash and flags a drop', () =
   const res = detect(T, S, cols, run);
   assert(res.events.length === 1, 'expected 1 event for gpu_usage-only drop, got ' + res.events.length);
   assert(res.events[0].type === 'gpu_usage_drop', 'expected gpu_usage_drop, got ' + res.events[0].type);
+});
+
+// ---------------------------------------------------------------------------
+// v1 event model: sensitivity presets, impact scoring, episode hierarchy
+// ---------------------------------------------------------------------------
+
+test('sensitivity presets: 4-arg call matches balanced; strict <= balanced <= sensitive', () => {
+  // Baseline 90%; a subtle single-sample dip to 68 (delta 22) only clears the
+  // sensitive threshold; a deeper two-sample dip to 40 (delta 50) clears all presets.
+  const { T, S, cols, run } = makeSeries(600, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i) => i === 160 ? 68 : (i === 400 || i === 401) ? 40 : 90]
+  ]);
+  const base4 = detect(T, S, cols, run);
+  const baseUndef = detectWithOpts(T, S, cols, run, undefined);
+  const bal = detectWithOpts(T, S, cols, run, { sensitivity: 'balanced' });
+  assert(JSON.stringify(base4) === JSON.stringify(baseUndef), '4-arg call differs from explicit undefined opts');
+  assert(JSON.stringify(base4) === JSON.stringify(bal), '4-arg call differs from balanced preset');
+  assert(!base4.events.some(ev => ev.impact !== undefined), 'detector 4-arg output gained impact field unexpectedly');
+
+  const strictA = detectWithOpts(T, S, cols, run, { sensitivity: 'strict' });
+  const strictB = detectWithOpts(T, S, cols, run, { sensitivity: 'strict' });
+  assert(JSON.stringify(strictA) === JSON.stringify(strictB), 'strict preset is not deterministic');
+  const sensA = detectWithOpts(T, S, cols, run, { sensitivity: 'sensitive' });
+  const sensB = detectWithOpts(T, S, cols, run, { sensitivity: 'sensitive' });
+  assert(JSON.stringify(sensA) === JSON.stringify(sensB), 'sensitive preset is not deterministic');
+
+  assert(strictA.events.length <= base4.events.length, 'strict produced more events than balanced (' + strictA.events.length + ' > ' + base4.events.length + ')');
+  assert(base4.events.length < sensA.events.length, 'sensitive did not detect the subtle dip (' + sensA.events.length + ' vs ' + base4.events.length + ')');
+  assert(base4.events.length >= 1 && strictA.events.length >= 1, 'balanced/strict missed the deep dip');
+  assert(sensA.events.length === 2, 'expected 2 sensitive events, got ' + sensA.events.length);
+  for (const ev of strictA.events.concat(sensA.events)) {
+    if (ev.type !== 'bad_sample') assert(ev.confidence >= 0 && ev.confidence <= 1, 'bad confidence in preset output');
+  }
+});
+
+test('episodes merge nearby/overlapping events within 2 s and keep session gaps apart', () => {
+  const n = 200, T = new Float64Array(n);
+  for (let i = 0; i < n; i++) T[i] = i * 50;
+  const mk = (id, type, start, end, sIdx, eIdx, sev, conf, cause, m) => ({
+    id, type, title: type, severity: sev, color: '#fff', start, end, dur: end - start,
+    startIdx: sIdx, endIdx: eIdx, cause, confidence: conf, summary: type + ' summary', metrics: m || []
+  });
+  const evs = [
+    mk('ev1', 'perf_dip', 1000, 1200, 20, 24, 'med', 0.7, 'gpu', [{ key: 'gpu_usage', direction: 'down', base: 90, value: 40, delta: 50, thr: 27, rel: 0.55 }]),
+    mk('ev2', 'bad_sample', 2400, 2450, 48, 49, 'low', 0.57, 'sensor', [{ key: 'fps', direction: 'bad', base: NaN, value: 9999, delta: NaN, thr: NaN, rel: NaN }]),
+    mk('ev3', 'stutter', 5000, 5100, 100, 102, 'high', 0.85, 'stutter', [{ key: 'frametime', direction: 'up', base: 6, value: 120, delta: 114, thr: 10, rel: 19 }]),
+    mk('ev4', 'stutter', 5050, 5300, 101, 106, 'med', 0.75, 'stutter', [{ key: 'heavy_stutter', direction: 'up', base: 0.3, value: 45, delta: 44.7, thr: 10, rel: 4.47 }])
+  ];
+  anHelpers.anScoreEvents(evs);
+  const eps = anHelpers.anBuildEpisodes(evs, T);
+  assert(eps.length === 2, 'expected 2 episodes, got ' + eps.length);
+  assert(eps[0].children.length === 2 && eps[0].children[0].id === 'ev1' && eps[0].children[1].id === 'ev2',
+    'micro-event should be contained under the nearby burst');
+  assert(eps[0].start === 1000 && eps[0].end === 2450, 'episode bounds wrong: ' + eps[0].start + '-' + eps[0].end);
+  assert(eps[0].severity === 'med' && eps[0].cause === 'gpu' && eps[0].causes.indexOf('sensor') >= 0, 'episode severity/causes wrong');
+  assert(eps[1].children.length === 2 && eps[1].severity === 'high', 'overlapping stutter events should share a high-severity episode');
+  assert(eps[1].impact >= 0 && eps[1].impact <= 100 && eps[0].impact >= 0 && eps[0].impact <= 100, 'episode impact out of range');
+  for (const ep of eps) {
+    const sum = ep.impactParts.severity + ep.impactParts.confidence + ep.impactParts.duration + ep.impactParts.magnitude + ep.impactParts.metrics;
+    assert(sum === ep.impact, 'episode impact parts do not sum to score');
+    for (const ev of ep.children) assert(typeof ev.impact === 'number' && ev.impact >= 0 && ev.impact <= 100, 'event impact not scored');
+  }
+
+  // Synthetic session-gap guard: opposite sides of a timestamp jump must never merge even if
+  // event wall-clock ranges appear close.
+  const Tg = new Float64Array(20);
+  for (let i = 0; i < 10; i++) Tg[i] = i * 50;
+  for (let i = 10; i < 20; i++) Tg[i] = 30000 + (i - 10) * 50;
+  const ga = mk('ev5', 'perf_dip', 30500, 30600, 2, 4, 'med', 0.8, 'gpu', []);
+  const gb = mk('ev6', 'perf_dip', 30400, 30500, 10, 12, 'med', 0.8, 'gpu', []);
+  const geps = anHelpers.anBuildEpisodes([ga, gb], Tg);
+  assert(geps.length === 2, 'episode spanned a session gap: got ' + geps.length);
+});
+
+test('impact scoring handles bad_sample and slow_drift gracefully', () => {
+  const bad = { id: 'b1', type: 'bad_sample', severity: 'low', start: 0, end: 50, dur: 50, confidence: 0.45,
+    metrics: [{ key: 'fps', direction: 'bad', base: NaN, value: 9999, delta: NaN, rel: NaN, thr: NaN }] };
+  const slow = { id: 's1', type: 'slow_drift', severity: 'high', start: 0, end: 300000, dur: 300000, confidence: 0.8,
+    metrics: [{ key: 'gpu_vram', direction: 'up', base: 8000, value: 9600, delta: 1600, rel: 0.2, thr: 800 }] };
+  anHelpers.anScoreEvents([bad, slow]);
+  for (const ev of [bad, slow]) {
+    assert(Number.isInteger(ev.impact) && ev.impact >= 0 && ev.impact <= 100, 'invalid impact for ' + ev.type + ': ' + ev.impact);
+    const p = ev.impactParts;
+    assert(p && (p.severity + p.confidence + p.duration + p.magnitude + p.metrics) === ev.impact, 'impact parts mismatch for ' + ev.type);
+  }
+  assert(slow.impact > bad.impact, 'slow_drift should outrank a low-severity bad_sample');
+  assert(anHelpers.anCauseLabel('gpu') === 'GPU' && anHelpers.anCauseLabel('sensor') === 'Sensor', 'cause label mapping broken');
 });
 
 // ---------------------------------------------------------------------------

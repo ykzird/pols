@@ -148,7 +148,55 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
 .cbadge[hidden]{display:none}
 .cbadge:hover{background:color-mix(in srgb,var(--bc,#ff5c4d) 18%,transparent);color:#fff}
 .cbadge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
-@media(max-width:640px){.cwrap{height:158px}main{padding:12px}.topbar{padding:10px 12px}.an-table .an-dur{display:none}.an-table th:nth-child(2){display:none}}
+.an-tools{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap}
+.an-presets{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--chip)}
+.anpreset{appearance:none;border:0;border-left:1px solid var(--line);background:transparent;color:#93a2ba;font:inherit;font-size:10.5px;padding:3px 8px;cursor:pointer;line-height:1.45;transition:.12s}
+.anpreset:first-child{border-left:0}
+.anpreset:hover{color:#e8edf7;background:rgba(255,255,255,.04)}
+.anpreset[aria-pressed="true"]{background:rgba(255,92,77,.14);color:#ffd6d1}
+.anpreset:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:-2px}
+button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
+.an-filters{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:0 0 8px;font-size:10.5px;color:#93a2ba}
+.an-filters[hidden]{display:none}
+.an-field{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.ansel{font:inherit;font-size:10.5px;background:var(--chip);color:#cfd9e9;border:1px solid var(--line);border-radius:6px;padding:1px 4px;max-width:138px}
+.ansel:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-filter-count{margin-left:auto;color:#9fb0c8;font-variant-numeric:tabular-nums}
+.an-types[hidden]{display:none}
+.antypebtn{appearance:none;background:transparent;border:1px solid transparent;border-radius:999px;padding:1px 6px;cursor:pointer;color:inherit;font:inherit;font-size:10.5px;transition:.12s}
+.antypebtn:hover{border-color:var(--line);background:rgba(255,255,255,.035);color:#e8edf7}
+.antypebtn[aria-pressed="true"]{border-color:rgba(255,92,77,.55);background:rgba(255,92,77,.10);color:#ffd6d1}
+.antypebtn[aria-pressed="true"] b{color:#fff}
+.antypebtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-impactcell{white-space:nowrap}
+.an-impact{display:inline-block;min-width:20px;font-weight:650;color:#e8edf7;text-align:right;cursor:help}
+.an-causecell{white-space:nowrap}
+.an-cause{color:#b8c4d9}
+.an-conf{color:#eef3fb;font-weight:600;margin-left:5px}
+.an-twisty{appearance:none;border:1px solid var(--line);background:var(--chip);color:#cfd9e9;width:17px;height:17px;line-height:1;border-radius:4px;font:inherit;font-size:10px;padding:0;margin-right:5px;cursor:pointer;vertical-align:middle}
+.an-twisty:hover{color:#fff;border-color:#3a465c}
+.an-twisty:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-info{appearance:none;border:1px solid var(--line);background:transparent;color:#8290a8;border-radius:50%;width:16px;height:16px;font:inherit;font-size:9.5px;line-height:1;padding:0;margin-left:6px;cursor:pointer;vertical-align:1px}
+.an-info:hover{color:#e8edf7;border-color:#3a465c}
+.an-info[aria-expanded="true"]{color:#ffd6d1;border-color:rgba(255,92,77,.55)}
+.an-info:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-epcount{color:#8290a8;font-weight:500;font-size:10px;margin-left:5px}
+.an-child td{background:rgba(255,255,255,.014)}
+.an-child .an-time{padding-left:28px;font-weight:500;color:#d5deee}
+.an-detail-row td{padding:8px 12px 9px 26px;background:rgba(94,200,255,.04);border-bottom:1px solid rgba(35,42,56,.65);white-space:normal}
+.an-childdetail td{padding-left:42px;background:rgba(94,200,255,.028)}
+.an-explain{font-size:11px;line-height:1.5;color:#aebcd2}
+.an-exp-head{color:#e8edf7;font-weight:600}
+.an-exp-sub{color:#8290a8;margin-top:1px;font-variant-numeric:tabular-nums}
+.an-exp-metric{color:#9fb0c8;font-variant-numeric:tabular-nums;padding:1px 0;overflow-wrap:anywhere}
+.anthbtn{appearance:none;border:0;background:transparent;color:inherit;font:inherit;text-transform:uppercase;letter-spacing:.7px;cursor:pointer;padding:0}
+.anthbtn:hover{color:#cfd9e9}
+.anthbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-table th.ansortable[aria-sort="ascending"] .anthbtn::after{content:" ↑";color:#ff9d92}
+.an-table th.ansortable[aria-sort="descending"] .anthbtn::after{content:" ↓";color:#ff9d92}
+.tooltip .tameta{color:#b8c4d9;font-size:10.5px;margin:2px 0 3px;line-height:1.4}
+.tooltip .tae{color:#8fa0b9;font-size:10.5px;line-height:1.35;margin:0 0 3px;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:640px){.cwrap{height:158px}main{padding:12px}.topbar{padding:10px 12px}.an-table .an-dur{display:none}.an-table th:nth-child(2){display:none}.an-filter-count{margin-left:0}}
 </style>
 </head>
 <body>
@@ -188,9 +236,56 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
   <section class="anomalies" id="anomalies" aria-label="Anomaly detection" hidden>
     <div class="an-head">
       <div class="an-title">Anomalies <span class="an-sub" id="anSub"></span></div>
-      <div class="an-counts" id="anCounts"></div>
+      <div class="an-tools">
+        <div class="an-presets" id="anPresets" role="group" aria-label="Sensitivity preset" title="Sensitivity controls detection thresholds and confidence gating">
+          <button class="anpreset" type="button" data-preset="strict" aria-pressed="false" title="Strict: thresholds ×1.3 and hides events below 35% confidence. Fewer, stronger alerts.">Strict</button>
+          <button class="anpreset" type="button" data-preset="balanced" aria-pressed="true" title="Balanced (default): standard detector thresholds with no confidence floor.">Balanced</button>
+          <button class="anpreset" type="button" data-preset="sensitive" aria-pressed="false" title="Sensitive: thresholds ×0.75 and no confidence floor. Catches subtler anomalies with more false positives.">Sensitive</button>
+        </div>
+        <button class="btn an-export" id="anExportJson" type="button" title="Download the currently visible/filtered anomalies (events + episodes) as JSON">Export JSON</button>
+        <button class="btn an-export" id="anExportCsv" type="button" title="Download the currently visible/filtered anomalies (events + episodes) as CSV">Export CSV</button>
+        <div class="an-counts" id="anCounts"></div>
+      </div>
     </div>
-    <div class="an-types" id="anTypes"></div>
+    <div class="an-types" id="anTypes" aria-label="Anomaly type filters"></div>
+    <div class="an-filters" id="anFilters">
+      <label class="an-field" title="Sort the anomaly table by time or impact">Sort
+        <select class="ansel" id="anSort" aria-label="Sort anomalies">
+          <option value="time">Time</option>
+          <option value="impact">Impact</option>
+        </select>
+      </label>
+      <label class="an-field" title="Filter by severity">Severity
+        <select class="ansel" id="anSev" aria-label="Filter by severity">
+          <option value="all">All</option>
+          <option value="high">High</option>
+          <option value="med">Medium</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
+      <label class="an-field" title="Filter by cause">Cause
+        <select class="ansel" id="anCause" aria-label="Filter by cause">
+          <option value="all">All</option>
+          <option value="gpu">GPU</option>
+          <option value="cpu">CPU</option>
+          <option value="thermal">Thermal</option>
+          <option value="stutter">Stutter</option>
+          <option value="memory">Memory</option>
+          <option value="sensor">Sensor</option>
+          <option value="framerate">Framerate</option>
+          <option value="system">System</option>
+        </select>
+      </label>
+      <label class="an-field" title="Filter by minimum confidence">Confidence
+        <select class="ansel" id="anConf" aria-label="Filter by minimum confidence">
+          <option value="0">Any</option>
+          <option value="0.5">≥ 50%</option>
+          <option value="0.7">≥ 70%</option>
+          <option value="0.85">≥ 85%</option>
+        </select>
+      </label>
+      <span class="an-filter-count" id="anFilterCount" aria-live="polite"></span>
+    </div>
     <div class="an-list" id="anList"></div>
   </section>
 
@@ -277,10 +372,20 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
     return Math.min(T.length - 1, lo);
   }
-  function detectAnomalies(T, S, cols, run) {
+  function detectAnomalies(T, S, cols, run, opts) {
     const N = T.length;
     const out = { events: [], counts: { high: 0, med: 0, low: 0, total: 0 } };
     if (N < 8) return out;
+    // Optional 5th argument: sensitivity preset. Omitting it (legacy 4-arg call) uses
+    // balanced thresholds with no confidence gate, producing identical events as before.
+    const anSensName = opts && typeof opts === 'object' && opts.sensitivity ? String(opts.sensitivity) : 'balanced';
+    const AN_SENS = {
+      strict: { thrMult: 1.3, minConfidence: 0.35 },
+      balanced: { thrMult: 1, minConfidence: 0 },
+      sensitive: { thrMult: 0.75, minConfidence: 0 }
+    };
+    const anSens = AN_SENS[anSensName] || AN_SENS.balanced;
+    const thrMult = anSens.thrMult;
     const colIdx = {};
     cols.forEach((c, i) => { colIdx[c.key] = i; });
 
@@ -533,7 +638,8 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       const sigThr = (b, sigma) => {
         let noise = 3.5 * sigma;
         if (sig.noiseCapRel) noise = Math.min(noise, sig.noiseCapRel * Math.abs(b));
-        return Math.max(sig.absMin, sig.rel * Math.abs(b), noise);
+        const thr = Math.max(sig.absMin, sig.rel * Math.abs(b), noise);
+        return thrMult === 1 ? thr : thr * thrMult;
       };
       const flag = new Uint8Array(N);
       for (let k = 0; k < M; k++) {
@@ -838,7 +944,8 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
               if (blockTime[k1] - tStart < L - 1) break;
               const fit = fitTrend(blocks, k0, k1);
               if (fit) {
-                const thr = Math.max(cfg.absMin, cfg.relMin * Math.abs(fit.fitStart));
+                const thrBase = Math.max(cfg.absMin, cfg.relMin * Math.abs(fit.fitStart));
+                const thr = thrMult === 1 ? thrBase : thrBase * thrMult;
                 const rate = fit.delta / Math.max(1, fit.spanMs / 1000);
                 if (fit.delta >= thr && rate <= cfg.maxRate) {
                   cands.push({ k0, k1, fit, thr, score: fit.delta / Math.max(1e-9, thr) + fit.r2 });
@@ -876,7 +983,8 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
           let useFit = best.fit, useThr = best.thr;
           const unionFit = (gk0 !== best.k0 || gk1 !== best.k1) ? fitTrend(blocks, gk0, gk1) : best.fit;
           if (unionFit) {
-            const uthr = Math.max(cfg.absMin, cfg.relMin * Math.abs(unionFit.fitStart));
+            const uthrBase = Math.max(cfg.absMin, cfg.relMin * Math.abs(unionFit.fitStart));
+            const uthr = thrMult === 1 ? uthrBase : uthrBase * thrMult;
             const urate = unionFit.delta / Math.max(1, unionFit.spanMs / 1000);
             if (unionFit.delta >= uthr && urate <= cfg.maxRate) { useFit = unionFit; useThr = uthr; }
             else { gk0 = best.k0; gk1 = best.k1; }
@@ -982,9 +1090,151 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       return Math.min(0.98, Math.max(0.05, c));
     }
     for (const ev of out.events) { ev.cause = causeOf(ev); ev.confidence = confidenceOf(ev); }
+    if (anSens.minConfidence > 0) {
+      // bad samples are sensor glitches, not threshold detections; keep them in every preset
+      out.events = out.events.filter(ev => ev.type === 'bad_sample' || ev.confidence >= anSens.minConfidence);
+    }
     out.events.sort((a, b) => a.start - b.start);
     out.counts.total = out.events.length;
     for (const ev of out.events) out.counts[ev.severity]++;
+    return out;
+  }
+
+  // ---------- anomaly impact scoring + episode hierarchy (pure, deterministic) ----------
+  const AN_CAUSE_LABEL = {
+    gpu: 'GPU', cpu: 'CPU', thermal: 'Thermal', stutter: 'Stutter',
+    memory: 'Memory', sensor: 'Sensor', framerate: 'Framerate', system: 'System'
+  };
+  const AN_CAUSE_ORDER = ['gpu', 'cpu', 'thermal', 'stutter', 'memory', 'sensor', 'framerate', 'system'];
+  const AN_SEV_RANK = { high: 3, med: 2, low: 1 };
+  const AN_EPISODE_GAP_MS = 2000;
+  function anCauseLabel(cause) {
+    const k = String(cause || '').toLowerCase();
+    if (AN_CAUSE_LABEL[k]) return AN_CAUSE_LABEL[k];
+    return cause ? String(cause) : 'System';
+  }
+  function anMetricRatio(m) {
+    if (!m) return NaN;
+    if (isFinite(m.delta) && isFinite(m.thr) && m.thr > 0) return Math.abs(m.delta) / m.thr;
+    return NaN;
+  }
+  // Deterministic 0-100 impact score from severity (47), confidence (20), duration (12),
+  // magnitude/threshold ratio (13) and affected metric count (8). Integer parts sum to the score.
+  function anImpactOf(ev) {
+    const sevPart = ev.severity === 'high' ? 47 : ev.severity === 'med' ? 31 : 15;
+    let conf = ev.confidence;
+    if (!(typeof conf === 'number' && isFinite(conf))) conf = 0.5;
+    conf = Math.min(1, Math.max(0, conf));
+    const dur = ev.dur > 0 && isFinite(ev.dur) ? ev.dur : Math.max(0, (ev.end || 0) - (ev.start || 0));
+    const durNorm = Math.min(1, Math.max(0, Math.log10(1 + dur / 1000) / 2.5));
+    const metrics = Array.isArray(ev.metrics) ? ev.metrics : [];
+    let maxRatio = 0, sawBad = false;
+    for (const m of metrics) {
+      if (m && m.direction === 'bad') sawBad = true;
+      const r = anMetricRatio(m);
+      if (isFinite(r) && r > maxRatio) maxRatio = r;
+    }
+    let magNorm;
+    if (maxRatio > 0) magNorm = Math.min(1, Math.max(0, (maxRatio - 1) / 3));
+    else if (sawBad || ev.type === 'bad_sample') magNorm = 0.5;
+    else magNorm = 0;
+    const metricCount = metrics.length;
+    const metricNorm = Math.min(1, Math.max(0, (metricCount - 1) / 3));
+    const parts = {
+      severity: sevPart,
+      confidence: Math.round(20 * conf),
+      duration: Math.round(12 * durNorm),
+      magnitude: Math.round(13 * magNorm),
+      metrics: Math.round(8 * metricNorm)
+    };
+    const score = Math.min(100, Math.max(0, parts.severity + parts.confidence + parts.duration + parts.magnitude + parts.metrics));
+    return { score, parts, maxRatio };
+  }
+  function anScoreEvents(events) {
+    if (!Array.isArray(events)) return events;
+    for (const ev of events) {
+      const res = anImpactOf(ev);
+      ev.impact = res.score;
+      ev.impactParts = res.parts;
+    }
+    return events;
+  }
+  // Group raw events into deterministic episodes/bursts: events merge when they overlap or are
+  // within 2 s, never across a large timestamp/session gap. Micro-events stay under their burst.
+  function anBuildEpisodes(events, T) {
+    const list = (events || []).slice().sort((a, b) => a.start - b.start || a.end - b.end || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const groups = [];
+    let cur = null;
+    const hasT = T && typeof T.length === 'number';
+    for (const ev of list) {
+      let join = false;
+      if (cur) {
+        const gap = ev.start - cur.end;
+        if (gap <= AN_EPISODE_GAP_MS) {
+          join = true;
+          if (hasT) {
+            const a = cur._endIdx, b = ev.startIdx;
+            if (a !== undefined && b !== undefined && a >= 0 && b >= 0 && a < T.length && b < T.length) {
+              const tgap = Math.abs(T[b] - T[a]);
+              if (!isFinite(tgap) || tgap > 5000) join = false;
+            }
+          }
+        }
+      }
+      if (join) {
+        cur.children.push(ev);
+        if (ev.end > cur.end) { cur.end = ev.end; cur._endIdx = ev.endIdx; }
+      } else {
+        cur = { start: ev.start, end: ev.end, children: [ev], _endIdx: ev.endIdx };
+        groups.push(cur);
+      }
+    }
+    const out = [];
+    for (let i = 0; i < groups.length; i++) {
+      const g = groups[i];
+      const children = g.children;
+      let primary = children[0];
+      for (let j = 1; j < children.length; j++) {
+        const ev = children[j];
+        const sevA = AN_SEV_RANK[ev.severity] || 0, sevB = AN_SEV_RANK[primary.severity] || 0;
+        const impA = isFinite(ev.impact) ? ev.impact : 0, impB = isFinite(primary.impact) ? primary.impact : 0;
+        const confA = isFinite(ev.confidence) ? ev.confidence : 0, confB = isFinite(primary.confidence) ? primary.confidence : 0;
+        if (sevA > sevB || (sevA === sevB && (impA > impB || (impA === impB && confA > confB)))) primary = ev;
+      }
+      let severity = 'low';
+      for (const ev of children) if ((AN_SEV_RANK[ev.severity] || 0) > (AN_SEV_RANK[severity] || 0)) severity = ev.severity;
+      let confidence = 0;
+      for (const ev of children) if (isFinite(ev.confidence) && ev.confidence > confidence) confidence = ev.confidence;
+      const causeSet = new Set();
+      for (const ev of children) if (ev.cause) causeSet.add(ev.cause);
+      const causes = [];
+      if (primary.cause) causes.push(primary.cause);
+      for (const c of AN_CAUSE_ORDER) if (causeSet.has(c) && causes.indexOf(c) < 0) causes.push(c);
+      for (const ev of children) if (ev.cause && causes.indexOf(ev.cause) < 0) causes.push(ev.cause);
+      const metricsByKey = new Map();
+      for (const ev of children) {
+        for (const m of ev.metrics || []) {
+          const prev = metricsByKey.get(m.key);
+          const r = anMetricRatio(m), pr = prev ? anMetricRatio(prev) : -1;
+          if (!prev || (isFinite(r) && (!isFinite(pr) || r > pr))) metricsByKey.set(m.key, m);
+        }
+      }
+      const ep = {
+        id: 'ep' + (i + 1),
+        start: g.start, end: g.end, dur: Math.max(0, g.end - g.start),
+        children, count: children.length,
+        primary, primaryId: primary.id, primaryType: primary.type, primaryTitle: primary.title,
+        title: primary.title, color: primary.color,
+        severity, confidence, cause: primary.cause, causes,
+        summary: primary.summary,
+        metrics: Array.from(metricsByKey.values())
+      };
+      const scored = anImpactOf({ severity, confidence, dur: ep.dur, metrics: ep.metrics, type: primary.type, start: ep.start, end: ep.end });
+      ep.impact = scored.score;
+      ep.impactParts = scored.parts;
+      for (const ev of children) ev.episodeId = ep.id;
+      out.push(ep);
+    }
     return out;
   }
   const rgba = (hex, a) => {
@@ -1137,8 +1387,22 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     selected: null,
     hoverT: null, hoverChart: null, hoverIndex: -1,
     drag: null,
-    focusedEvent: null
+    focusedEvent: null,
+    focusedEpisode: null
   };
+  // anomaly event-model / UX state (populated in the anomaly section below)
+  let anomalies = null;
+  let anomalyEvents = [];
+  let anomalyEpisodes = [];
+  let visibleEvents = [];
+  let visibleEpisodes = [];
+  let visibleEpisodeById = new Map();
+  let anomalyRows = [];
+  let anTableReady = false;
+  let sensitivityPreset = 'balanced';
+  const uiFilter = { types: new Set(), severity: 'all', cause: 'all', minConfidence: 0, sort: 'time' };
+  const expandedEpisodes = new Set();
+  const expandedDetails = new Set();
   const viewOf = ch => ch.local || state.global;
 
   const lowerBound = t => { let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; } return lo; };
@@ -1209,8 +1473,14 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     charts.forEach(ch => { ch.local = null; });
     state.selected = null;
     state.focusedEvent = null;
+    state.focusedEpisode = null;
     state.hoverT = null; state.hoverIndex = -1; state.hoverChart = null;
     tooltip.style.display = 'none'; tooltipOwner = null;
+    if (anTableReady) {
+      expandedEpisodes.clear();
+      expandedDetails.clear();
+      renderAnomalyTable();
+    }
     markFocusedRow();
     syncUI();
     redrawAll();
@@ -1225,14 +1495,49 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     if (!ev) return;
     charts.forEach(ch => { ch.local = null; });
     state.selected = null;
+    state.focusedEpisode = null;
     state.focusedEvent = ev;
+    if (anTableReady && visibleEvents.indexOf(ev) < 0 && anomalyEvents.indexOf(ev) >= 0) {
+      // event was hidden by a table filter: clear filters so the focused row is visible
+      resetAnFilters();
+      rebuildVisible();
+      syncFilterControls();
+      renderTypeChips();
+    }
+    let parentEp = null;
+    for (const ep of visibleEpisodes) {
+      if (ep.children.indexOf(ev) >= 0) { parentEp = ep; break; }
+    }
+    if (parentEp) {
+      if (parentEp.children.length > 1) expandedEpisodes.add(parentEp.id);
+      else expandedDetails.add('ep:' + parentEp.id);
+    }
+    expandedDetails.add('ev:' + ev.id);
     const mid = (ev.start + ev.end) / 2;
     const span = clamp(Math.max(ev.dur * 4, 8000), MIN_SPAN, SPAN_ALL);
     let a = mid - span / 2, b = mid + span / 2;
     if (a < T0) { a = T0; b = T0 + span; }
     if (b > T1) { b = T1; a = T1 - span; }
     state.global.a = a; state.global.b = b;
-    markFocusedRow();
+    if (anTableReady) renderAnomalyTable(); else markFocusedRow();
+    syncUI();
+    redrawAll();
+  }
+  // Focus a whole episode/burst: zoom the global timeline to cover the full episode range.
+  function focusEpisode(ep) {
+    if (!ep) return;
+    charts.forEach(ch => { ch.local = null; });
+    state.selected = null;
+    state.focusedEvent = null;
+    state.focusedEpisode = ep;
+    expandedDetails.add('ep:' + ep.id);
+    const mid = (ep.start + ep.end) / 2;
+    const span = clamp(Math.max(ep.dur * 2.5, 8000), MIN_SPAN, SPAN_ALL);
+    let a = mid - span / 2, b = mid + span / 2;
+    if (a < T0) { a = T0; b = T0 + span; }
+    if (b > T1) { b = T1; a = T1 - span; }
+    state.global.a = a; state.global.b = b;
+    if (anTableReady) renderAnomalyTable(); else markFocusedRow();
     syncUI();
     redrawAll();
   }
@@ -1332,7 +1637,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
         const es = Math.max(ev.start, a), ee = Math.min(ev.end, b);
         let x0 = X(es), x1 = X(ee);
         if (x1 - x0 < 3) { const c = (x0 + x1) / 2; x0 = c - 1.5; x1 = c + 1.5; }
-        const focused = state.focusedEvent === ev;
+        const focused = state.focusedEvent === ev || !!(state.focusedEpisode && state.focusedEpisode.children.indexOf(ev) >= 0);
         const narrow = (x1 - x0) < 7;
         ctx.fillStyle = rgba(ev.color, focused ? 0.30 : narrow ? 0.38 : 0.13);
         ctx.fillRect(x0, mT, Math.max(1, x1 - x0), plotH);
@@ -1480,8 +1785,13 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       durEl.style.color = '#8290a8'; durEl.style.fontWeight = '400';
       h.appendChild(durEl);
       box.appendChild(h);
+      const confPct = Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100);
+      box.appendChild(el('div', 'tameta', 'Cause: ' + anCauseLabel(ev.cause) + ' · Confidence: ' + confPct + '% · ' + anFmtImpactTitle(ev)));
       const rel = ev.metrics.filter(m => anMetricKeys(m).some(k => chartKeys.has(k)));
-      (rel.length ? rel : ev.metrics).forEach(m => box.appendChild(el('div', 'tad', anFmtDelta(m))));
+      (rel.length ? rel : ev.metrics).forEach(m => {
+        box.appendChild(el('div', 'tad', anFmtDelta(m)));
+        box.appendChild(el('div', 'tae', anMetricExplain(m)));
+      });
       tooltip.appendChild(box);
     });
     tooltip.style.display = 'block';
@@ -1663,7 +1973,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     // anomaly ticks across the full range
     for (const ev of anomalies.events) {
       const x = Math.round(tlX((ev.start + ev.end) / 2)) + 0.5;
-      const active = ev === tlHoverEv || ev === state.focusedEvent;
+      const active = ev === tlHoverEv || ev === state.focusedEvent || !!(state.focusedEpisode && state.focusedEpisode.children.indexOf(ev) >= 0);
       ctx.strokeStyle = ev.color;
       ctx.globalAlpha = active ? 1 : (ev.severity === 'high' ? 0.72 : 0.52);
       ctx.lineWidth = active ? 2.4 : (ev.severity === 'high' ? 1.35 : 1);
@@ -1712,7 +2022,12 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     const ic = el('span', '', '⚠'); ic.style.color = ev.color;
     h.appendChild(ic); h.appendChild(el('span', '', ev.title));
     box.appendChild(h);
-    ev.metrics.forEach(m => box.appendChild(el('div', 'tad', anFmtDelta(m))));
+    const confPct = Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100);
+    box.appendChild(el('div', 'tameta', 'Cause: ' + anCauseLabel(ev.cause) + ' · Confidence: ' + confPct + '% · ' + anFmtImpactTitle(ev)));
+    ev.metrics.forEach(m => {
+      box.appendChild(el('div', 'tad', anFmtDelta(m)));
+      box.appendChild(el('div', 'tae', anMetricExplain(m)));
+    });
     tooltip.appendChild(box);
     tooltip.style.display = 'block';
     tooltipOwner = 'timeline';
@@ -1812,19 +2127,46 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
   // Derived anomaly metrics map to the real chart columns they summarize.
   const AN_KEY_ALIAS = { hotspot_delta: ['gpu_hotspot', 'gpu_temp'] };
   const anMetricKeys = m => AN_KEY_ALIAS[m.key] || [m.key];
-  const anomalies = detectAnomalies(T, S, cols, run);
-  let anomalyRows = [];
-  function sevLabel(ev) {
-    return ev.severity === 'high' ? 'High' : ev.severity === 'med' ? 'Medium' : (ev.type === 'bad_sample' ? 'Glitch' : 'Low');
+  const anFmtImpactTitle = ev => {
+    const p = ev && ev.impactParts ? ev.impactParts : {};
+    return 'Impact ' + (ev && ev.impact !== undefined ? ev.impact : '—') + '/100 = severity ' + (p.severity || 0) +
+      ' + confidence ' + (p.confidence || 0) + ' + duration ' + (p.duration || 0) +
+      ' + magnitude ' + (p.magnitude || 0) + ' + metrics ' + (p.metrics || 0);
+  };
+  const anMetricExplain = m => {
+    if (!m) return '';
+    if (m.direction === 'bad' || !isFinite(m.base) || !isFinite(m.thr)) {
+      const parts = [m.label + ': observed ' + anFmtVal(m.value, m) + anUnit(m)];
+      if (m.direction === 'bad') parts.push('implausible sample (sensor glitch)');
+      parts.push('baseline/threshold not applicable');
+      return parts.join(' · ');
+    }
+    const ratio = (isFinite(m.delta) && m.thr > 0) ? Math.abs(m.delta) / m.thr : NaN;
+    return m.label + ': baseline ' + anFmtVal(m.base, m) + anUnit(m) +
+      ' → observed ' + anFmtVal(m.value, m) + anUnit(m) +
+      ' · Δ ' + anFmtVal(Math.abs(m.delta), m) + anUnit(m) +
+      ' · required threshold ' + anFmtVal(m.thr, m) + anUnit(m) +
+      (isFinite(ratio) ? ' · ×' + ratio.toFixed(2) + ' threshold' : '');
+  };
+  function sevLabel(sev, type) {
+    return sev === 'high' ? 'High' : sev === 'med' ? 'Medium' : (type === 'bad_sample' ? 'Glitch' : 'Low');
   }
   function annotateCharts() {
     const sevRank = { high: 3, med: 2, low: 1 };
     for (const ch of charts) {
       const keys = new Set(ch.series.map(s => s.key));
-      ch.anomalies = anomalies.events.filter(ev => ev.metrics.some(m => anMetricKeys(m).some(k => keys.has(k))));
+      ch.anomalies = anomalyEvents.filter(ev => ev.metrics.some(m => anMetricKeys(m).some(k => keys.has(k))));
       let best = null;
       for (const ev of ch.anomalies) if (!best || sevRank[ev.severity] > sevRank[best.severity]) best = ev;
       ch.badgeColor = best ? best.color : '#ff5c4d';
+      if (ch.badgeEl) {
+        const n = ch.anomalies.length;
+        ch.badgeEl.hidden = !n;
+        ch.badgeEl.textContent = '⚠ ' + n;
+        ch.badgeEl.style.setProperty('--bc', ch.badgeColor || '#ff5c4d');
+        ch.badgeEl.title = n ? 'Anomalies in this graph — click to focus the first one' : 'No anomalies in this graph';
+        ch.badgeEl.setAttribute('aria-label', n + ' anomalies in ' + ch.title);
+      }
     }
   }
   function scrollRowIntoList(tr) {
@@ -1835,19 +2177,124 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
     else if (rr.bottom > lr.bottom) listEl.scrollTop += (rr.bottom - lr.bottom);
   }
   function markFocusedRow() {
-    for (const r of anomalyRows) r.tr.classList.toggle('focused', r.ev === state.focusedEvent);
+    for (const r of anomalyRows) {
+      const focused = r.kind === 'episode'
+        ? (r.ep === state.focusedEpisode || (!state.focusedEpisode && r.ep.count === 1 && r.ep.primary === state.focusedEvent))
+        : (r.ev === state.focusedEvent);
+      r.tr.classList.toggle('focused', focused);
+    }
+    let fr = null;
+    if (state.focusedEpisode) fr = anomalyRows.find(r => r.kind === 'episode' && r.ep === state.focusedEpisode);
+    else if (state.focusedEvent) {
+      fr = anomalyRows.find(r => r.kind === 'episode' && r.ep.count === 1 && r.ep.primary === state.focusedEvent) ||
+        anomalyRows.find(r => r.kind === 'event' && r.ev === state.focusedEvent);
+    }
+    if (fr) scrollRowIntoList(fr.tr);
+  }
+  function resetAnFilters() {
+    uiFilter.types.clear();
+    uiFilter.severity = 'all';
+    uiFilter.cause = 'all';
+    uiFilter.minConfidence = 0;
+  }
+  function syncFilterControls() {
+    const sevSel = $('anSev'), causeSel = $('anCause'), confSel = $('anConf'), sortSel = $('anSort');
+    if (sevSel) sevSel.value = uiFilter.severity;
+    if (causeSel) causeSel.value = uiFilter.cause;
+    if (confSel) confSel.value = String(uiFilter.minConfidence);
+    if (sortSel) sortSel.value = uiFilter.sort;
+  }
+  function eventPassesFilters(ev) {
+    if (uiFilter.types.size && !uiFilter.types.has(ev.type)) return false;
+    if (uiFilter.severity !== 'all' && ev.severity !== uiFilter.severity) return false;
+    if (uiFilter.cause !== 'all' && ev.cause !== uiFilter.cause) return false;
+    if (isFinite(uiFilter.minConfidence) && ev.confidence < uiFilter.minConfidence - 1e-12) return false;
+    return true;
+  }
+  function rebuildVisible() {
+    visibleEvents = anomalyEvents.filter(eventPassesFilters);
+    for (const ev of anomalyEvents) ev.episodeId = null;
+    visibleEpisodes = anBuildEpisodes(visibleEvents, T);
+    visibleEpisodeById = new Map();
+    for (const ep of visibleEpisodes) visibleEpisodeById.set(ep.id, ep);
+    expandedEpisodes.clear();
+    expandedDetails.clear();
+  }
+  function captureFocus() {
+    if (state.focusedEpisode) {
+      const ep = state.focusedEpisode;
+      return { kind: 'episode', primaryType: ep.primaryType, primaryId: ep.primaryId, start: ep.start, end: ep.end };
+    }
     if (state.focusedEvent) {
-      const fr = anomalyRows.find(r => r.ev === state.focusedEvent);
-      if (fr) scrollRowIntoList(fr.tr);
+      const ev = state.focusedEvent;
+      return { kind: 'event', type: ev.type, start: ev.start, end: ev.end, id: ev.id };
+    }
+    return null;
+  }
+  function resolveFocus(desc) {
+    state.focusedEvent = null;
+    state.focusedEpisode = null;
+    if (!desc) return;
+    if (desc.kind === 'event') {
+      let best = null, bestScore = Infinity;
+      for (const ev of visibleEvents) {
+        if (ev.type !== desc.type) continue;
+        const overlap = ev.end >= desc.start - 1 && ev.start <= desc.end + 1;
+        const dist = ev.start > desc.end ? ev.start - desc.end : desc.start - ev.end;
+        if (!overlap && !(dist <= 3000)) continue;
+        const score = (overlap ? 0 : dist) + Math.abs(ev.start - desc.start) + Math.abs(ev.end - desc.end);
+        if (score < bestScore) { best = ev; bestScore = score; }
+      }
+      if (best) {
+        state.focusedEvent = best;
+        expandedDetails.add('ev:' + best.id);
+        if (best.episodeId) {
+          const ep = visibleEpisodeById.get(best.episodeId);
+          if (ep) {
+            if (ep.children.length > 1) expandedEpisodes.add(ep.id);
+            else expandedDetails.add('ep:' + ep.id);
+          }
+        }
+      }
+    } else if (desc.kind === 'episode') {
+      let best = null, bestScore = Infinity;
+      for (const ep of visibleEpisodes) {
+        const overlap = ep.end >= desc.start - 1 && ep.start <= desc.end + 1;
+        const dist = ep.start > desc.end ? ep.start - desc.end : desc.start - ep.end;
+        const samePrimary = ep.primaryType === desc.primaryType;
+        if (!samePrimary && !overlap) continue;
+        if (samePrimary && !overlap && !(dist <= 3000)) continue;
+        const score = (samePrimary ? 0 : 100000) + (overlap ? 0 : dist) + Math.abs(ep.start - desc.start) + Math.abs(ep.end - desc.end);
+        if (score < bestScore) { best = ep; bestScore = score; }
+      }
+      if (best) {
+        state.focusedEpisode = best;
+        expandedDetails.add('ep:' + best.id);
+      }
     }
   }
-  function buildAnomalySection() {
-    const sec = $('anomalies'), events = anomalies.events, c = anomalies.counts;
+  function idNum(id) { return parseInt(String(id).replace(/\D+/g, ''), 10) || 0; }
+  function cmpEvent(a, b) {
+    if (uiFilter.sort === 'impact') {
+      return (b.impact || 0) - (a.impact || 0) || a.start - b.start || a.end - b.end || idNum(a.id) - idNum(b.id);
+    }
+    return a.start - b.start || a.end - b.end || idNum(a.id) - idNum(b.id);
+  }
+  function cmpEpisode(a, b) {
+    if (uiFilter.sort === 'impact') {
+      return (b.impact || 0) - (a.impact || 0) || a.start - b.start || a.end - b.end || idNum(a.id) - idNum(b.id);
+    }
+    return a.start - b.start || a.end - b.end || idNum(a.id) - idNum(b.id);
+  }
+  function renderAnomalyHeader() {
+    const sec = $('anomalies');
     sec.hidden = false;
-    $('anSub').textContent = events.length
-      ? events.length + (events.length === 1 ? ' event' : ' events') + ' · active-stretch gated · click an event to zoom'
-      : 'none flagged · active-stretch gated';
+    const nEv = anomalyEvents.length, nEp = anomalyEpisodes.length;
+    $('anSub').textContent = nEv
+      ? nEv + (nEv === 1 ? ' event' : ' events') + ' in ' + nEp + (nEp === 1 ? ' episode' : ' episodes') + ' · active-stretch gated · click an episode or event to zoom'
+      : '0 events in 0 episodes · active-stretch gated';
     const counts = $('anCounts'); counts.innerHTML = '';
+    const c = anomalies && anomalies.counts ? anomalies.counts : { high: 0, med: 0, low: 0 };
     const sevDefs = [['high', 'High', '#ff5c4d'], ['med', 'Medium', '#ffd166'], ['low', 'Low', '#5ec8ff']];
     sevDefs.forEach(([k, label, color]) => {
       if (!c[k]) return;
@@ -1856,60 +2303,404 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
       pill.appendChild(dot); pill.appendChild(document.createTextNode(label + ' ' + c[k]));
       counts.appendChild(pill);
     });
-    const types = $('anTypes'); types.innerHTML = '';
-    if (events.length) {
-      const byType = new Map();
-      for (const ev of events) {
-        let t = byType.get(ev.type);
-        if (!t) { t = { type: ev.type, label: ev.title, color: ev.color, count: 0 }; byType.set(ev.type, t); }
-        t.count++;
-      }
-      const order = ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'gpu_voltage_drop', 'fps_drop', 'vram_drop', 'slow_drift', 'stutter', 'cpu_throttle', 'cpu_thermal', 'fan_anomaly', 'thermal_spike', 'cooling_anomaly', 'bad_sample'];
-      Array.from(byType.values()).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).forEach(t => {
-        const s = el('span', 'antype');
-        const dot = el('span', 'dot'); dot.style.background = t.color;
-        s.appendChild(dot); s.appendChild(document.createTextNode(t.label + ' ')); s.appendChild(el('b', '', String(t.count)));
-        types.appendChild(s);
-      });
-    } else {
-      types.hidden = true;
+  }
+  function renderTypeChips() {
+    const types = $('anTypes');
+    types.innerHTML = '';
+    if (!anomalyEvents.length) { types.hidden = true; return; }
+    types.hidden = false;
+    const byType = new Map();
+    for (const ev of anomalyEvents) {
+      let t = byType.get(ev.type);
+      if (!t) { t = { type: ev.type, label: ev.title, color: ev.color, count: 0 }; byType.set(ev.type, t); }
+      t.count++;
     }
+    const order = ['perf_dip', 'gpu_usage_drop', 'gpu_power_drop', 'gpu_clock_drop', 'gpu_voltage_drop', 'fps_drop', 'vram_drop', 'slow_drift', 'stutter', 'cpu_throttle', 'cpu_thermal', 'fan_anomaly', 'thermal_spike', 'cooling_anomaly', 'bad_sample'];
+    const makeChip = (typeKey, label, color, count, active) => {
+      const b = el('button', 'antype antypebtn');
+      b.type = 'button';
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      b.title = typeKey === 'all' ? 'Show all anomaly types' : 'Filter by ' + label + ' (click to toggle)';
+      if (color) { const dot = el('span', 'dot'); dot.style.background = color; b.appendChild(dot); }
+      b.appendChild(document.createTextNode(label + ' '));
+      b.appendChild(el('b', '', String(count)));
+      b.addEventListener('click', () => {
+        if (typeKey === 'all') uiFilter.types.clear();
+        else if (uiFilter.types.has(typeKey)) uiFilter.types.delete(typeKey);
+        else uiFilter.types.add(typeKey);
+        onFiltersChanged();
+      });
+      types.appendChild(b);
+    };
+    makeChip('all', 'All', null, anomalyEvents.length, uiFilter.types.size === 0);
+    Array.from(byType.values()).sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).forEach(t => {
+      makeChip(t.type, t.label, t.color, t.count, uiFilter.types.has(t.type));
+    });
+  }
+  function buildImpactCell(ev) {
+    const td = el('td', 'an-impactcell');
+    const sp = el('span', 'an-impact', String(ev.impact !== undefined ? ev.impact : '—'));
+    sp.title = anFmtImpactTitle(ev);
+    td.appendChild(sp);
+    return td;
+  }
+  function buildCauseCell(causes, confidence) {
+    const list = (causes || []).filter(Boolean);
+    const td = el('td', 'an-causecell');
+    const label = list.length ? list.map(anCauseLabel).join(' + ') : 'System';
+    const pct = Math.round((isFinite(confidence) ? confidence : 0) * 100) + '%';
+    td.appendChild(el('span', 'an-cause', label));
+    td.appendChild(el('span', 'an-conf', pct));
+    td.title = 'Cause: ' + label + ' · Confidence: ' + pct;
+    return td;
+  }
+  function makeInfoButton(rowKey, label) {
+    const open = expandedDetails.has(rowKey);
+    const b = el('button', 'an-info', 'i');
+    b.type = 'button';
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    b.setAttribute('aria-label', (open ? 'Hide' : 'Show') + ' explanation for ' + label);
+    b.title = (open ? 'Hide' : 'Show') + ' explanation';
+    b.addEventListener('click', e => {
+      e.stopPropagation();
+      if (expandedDetails.has(rowKey)) expandedDetails.delete(rowKey); else expandedDetails.add(rowKey);
+      renderAnomalyTable();
+    });
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+    return b;
+  }
+  function buildEventExplanation(ev) {
+    const wrap = el('div', 'an-explain');
+    const confPct = Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100);
+    wrap.appendChild(el('div', 'an-exp-head', 'Cause: ' + anCauseLabel(ev.cause) + ' · Confidence: ' + confPct + '% · Impact: ' + (ev.impact !== undefined ? ev.impact : '—') + '/100 · Severity: ' + sevLabel(ev.severity, ev.type)));
+    wrap.appendChild(el('div', 'an-exp-sub', anFmtImpactTitle(ev)));
+    (ev.metrics || []).forEach(m => wrap.appendChild(el('div', 'an-exp-metric', anMetricExplain(m))));
+    return wrap;
+  }
+  function buildEpisodeExplanation(ep) {
+    const wrap = el('div', 'an-explain');
+    const confPct = Math.round((isFinite(ep.confidence) ? ep.confidence : 0) * 100);
+    const causeStr = ep.causes.map(anCauseLabel).join(' + ') || anCauseLabel(ep.cause);
+    wrap.appendChild(el('div', 'an-exp-head', 'Episode: ' + ep.count + (ep.count === 1 ? ' event' : ' events') + ' · Cause(s): ' + causeStr + ' · Confidence: ' + confPct + '% · Impact: ' + ep.impact + '/100 · Severity: ' + sevLabel(ep.severity, ep.primaryType)));
+    wrap.appendChild(el('div', 'an-exp-sub', anFmtImpactTitle(ep) + ' · ' + anFmtDur(ep.dur) + ' span'));
+    if (ep.count === 1) {
+      (ep.children[0].metrics || []).forEach(m => wrap.appendChild(el('div', 'an-exp-metric', anMetricExplain(m))));
+    } else {
+      ep.children.slice().sort(cmpEvent).forEach(ev => {
+        wrap.appendChild(el('div', 'an-exp-metric',
+          '+' + fmtT(ev.start - T0, true) + ' · ' + ev.title + ' · Impact ' + ev.impact + ' · ' + anCauseLabel(ev.cause) + ' ' +
+          Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100) + '% — ' + ev.summary));
+      });
+      wrap.appendChild(el('div', 'an-exp-sub', 'Expand the episode to focus a child event and inspect its baseline → observed / threshold details.'));
+    }
+    return wrap;
+  }
+  function renderAnomalyTable() {
     const list = $('anList'); list.innerHTML = '';
     anomalyRows = [];
-    if (!events.length) {
+    const fcount = $('anFilterCount');
+    if (fcount) fcount.textContent = 'Showing ' + visibleEvents.length + ' of ' + anomalyEvents.length + ' events · ' + visibleEpisodes.length + ' of ' + anomalyEpisodes.length + ' episodes';
+    const filtersEl = $('anFilters');
+    if (filtersEl) filtersEl.hidden = !anomalyEvents.length;
+    if (!anomalyEvents.length) {
       list.appendChild(el('div', 'an-empty', 'No anomalies detected — no isolated active-stretch drops or implausible samples passed the thresholds.'));
+      return;
+    }
+    if (!visibleEpisodes.length) {
+      list.appendChild(el('div', 'an-empty', 'No events match the active filters. Adjust or clear the type/severity/cause/confidence filters.'));
       return;
     }
     const table = el('table', 'an-table');
     const thead = document.createElement('thead'), htr = document.createElement('tr');
-    ['Time', 'Duration', 'Type', 'Signals'].forEach(label => htr.appendChild(el('th', '', label)));
+    const thSort = (key, label, sortAria) => {
+      const th = el('th', 'ansortable');
+      th.setAttribute('aria-sort', sortAria);
+      const btn = el('button', 'anthbtn', label); btn.type = 'button';
+      btn.title = 'Sort by ' + label;
+      btn.addEventListener('click', () => setAnSort(key));
+      th.appendChild(btn);
+      return th;
+    };
+    htr.appendChild(thSort('time', 'Time', uiFilter.sort === 'time' ? 'ascending' : 'none'));
+    htr.appendChild(el('th', 'an-dur', 'Duration'));
+    htr.appendChild(thSort('impact', 'Impact', uiFilter.sort === 'impact' ? 'descending' : 'none'));
+    htr.appendChild(el('th', '', 'Type'));
+    htr.appendChild(el('th', '', 'Cause · Conf'));
+    htr.appendChild(el('th', '', 'Signals'));
     thead.appendChild(htr); table.appendChild(thead);
     const tbody = document.createElement('tbody');
-    events.forEach(ev => {
-      const tr = el('tr', 'an-row'); tr.tabIndex = 0;
-      tr.title = 'Focus this event on the timeline';
-      tr.appendChild(el('td', 'an-time', '+' + fmtT(ev.start - T0, true)));
-      tr.appendChild(el('td', 'an-dur', anFmtDur(ev.dur)));
+    const episodes = visibleEpisodes.slice().sort(cmpEpisode);
+    episodes.forEach(ep => {
+      const epKey = 'ep:' + ep.id;
+      const expanded = expandedEpisodes.has(ep.id);
+      const tr = el('tr', 'an-row an-episode-row');
+      tr.tabIndex = 0;
+      tr.dataset.episodeId = ep.id;
+      tr.title = 'Focus this episode (' + ep.count + (ep.count === 1 ? ' event' : ' events') + ') on the timeline';
+      const tdTime = el('td', 'an-time');
+      if (ep.count > 1) {
+        const tw = el('button', 'an-twisty', expanded ? '▾' : '▸');
+        tw.type = 'button';
+        tw.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        tw.setAttribute('aria-label', (expanded ? 'Collapse' : 'Expand') + ' episode child events');
+        tw.title = (expanded ? 'Collapse' : 'Expand') + ' ' + ep.count + ' child events';
+        tw.addEventListener('click', e => {
+          e.stopPropagation();
+          if (expandedEpisodes.has(ep.id)) expandedEpisodes.delete(ep.id); else expandedEpisodes.add(ep.id);
+          renderAnomalyTable();
+        });
+        tdTime.appendChild(tw);
+      }
+      tdTime.appendChild(document.createTextNode('+' + fmtT(ep.start - T0, true)));
+      tr.appendChild(tdTime);
+      tr.appendChild(el('td', 'an-dur', anFmtDur(ep.dur)));
+      tr.appendChild(buildImpactCell(ep));
       const tdType = el('td', 'an-typecell');
       const tl = el('span', 'an-typelabel');
-      const dot = el('span', 'dot'); dot.style.background = ev.color; tl.appendChild(dot);
-      tl.appendChild(document.createTextNode(ev.title));
-      const sev = el('span', 'an-sev', sevLabel(ev)); sev.style.color = ev.color; tl.appendChild(sev);
-      tdType.appendChild(tl); tr.appendChild(tdType);
-      tr.appendChild(el('td', 'an-signals', ev.summary));
-      tr.addEventListener('click', () => focusEvent(ev));
-      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusEvent(ev); } });
+      const dot = el('span', 'dot'); dot.style.background = ep.color; tl.appendChild(dot);
+      tl.appendChild(document.createTextNode(ep.primaryTitle));
+      const sev = el('span', 'an-sev', sevLabel(ep.severity, ep.primaryType)); sev.style.color = ep.color; tl.appendChild(sev);
+      if (ep.count > 1) tl.appendChild(el('span', 'an-epcount', ep.count + ' events'));
+      tdType.appendChild(tl);
+      tdType.appendChild(makeInfoButton(epKey, 'episode'));
+      tr.appendChild(tdType);
+      tr.appendChild(buildCauseCell(ep.causes.length ? ep.causes : [ep.cause], ep.confidence));
+      const sigTd = el('td', 'an-signals', ep.count > 1 ? ep.summary + ' · +' + (ep.count - 1) + ' more' : ep.summary);
+      sigTd.title = ep.summary;
+      tr.appendChild(sigTd);
+      tr.addEventListener('click', () => focusEpisode(ep));
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusEpisode(ep); } });
       tbody.appendChild(tr);
-      anomalyRows.push({ ev, tr });
+      anomalyRows.push({ ev: ep.primary, ep, tr, kind: 'episode', key: epKey });
+      if (expandedDetails.has(epKey)) {
+        const dtr = el('tr', 'an-detail-row');
+        const dtd = el('td', 'an-detail'); dtd.colSpan = 6;
+        dtd.appendChild(buildEpisodeExplanation(ep));
+        dtr.appendChild(dtd); tbody.appendChild(dtr);
+      }
+      if (ep.count > 1 && expanded) {
+        const kids = ep.children.slice().sort(cmpEvent);
+        kids.forEach(ev => {
+          const evKey = 'ev:' + ev.id;
+          const ctr = el('tr', 'an-row an-child');
+          ctr.tabIndex = 0;
+          ctr.dataset.eventId = ev.id;
+          ctr.title = 'Focus this event on the timeline';
+          ctr.appendChild(el('td', 'an-time', '+' + fmtT(ev.start - T0, true)));
+          ctr.appendChild(el('td', 'an-dur', anFmtDur(ev.dur)));
+          ctr.appendChild(buildImpactCell(ev));
+          const ctdType = el('td', 'an-typecell');
+          const ctl = el('span', 'an-typelabel');
+          const cdot = el('span', 'dot'); cdot.style.background = ev.color; ctl.appendChild(cdot);
+          ctl.appendChild(document.createTextNode(ev.title));
+          const csev = el('span', 'an-sev', sevLabel(ev.severity, ev.type)); csev.style.color = ev.color; ctl.appendChild(csev);
+          ctdType.appendChild(ctl);
+          ctdType.appendChild(makeInfoButton(evKey, 'event'));
+          ctr.appendChild(ctdType);
+          ctr.appendChild(buildCauseCell([ev.cause], ev.confidence));
+          const csig = el('td', 'an-signals', ev.summary); csig.title = ev.summary; ctr.appendChild(csig);
+          ctr.addEventListener('click', () => focusEvent(ev));
+          ctr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusEvent(ev); } });
+          tbody.appendChild(ctr);
+          anomalyRows.push({ ev, ep, tr: ctr, kind: 'event', key: evKey });
+          if (expandedDetails.has(evKey)) {
+            const dtr = el('tr', 'an-detail-row an-childdetail');
+            const dtd = el('td', 'an-detail'); dtd.colSpan = 6;
+            dtd.appendChild(buildEventExplanation(ev));
+            dtr.appendChild(dtd); tbody.appendChild(dtr);
+          }
+        });
+      }
     });
     table.appendChild(tbody);
     list.appendChild(table);
     markFocusedRow();
   }
+  function setAnSort(sort) {
+    uiFilter.sort = sort === 'impact' ? 'impact' : 'time';
+    const sel = $('anSort'); if (sel) sel.value = uiFilter.sort;
+    if (anTableReady) renderAnomalyTable();
+  }
+  function onFiltersChanged() {
+    const desc = captureFocus();
+    rebuildVisible();
+    resolveFocus(desc);
+    renderTypeChips();
+    renderAnomalyTable();
+    redrawAll();
+  }
+  function updatePresetButtons() {
+    document.querySelectorAll('#anPresets [data-preset]').forEach(btn => {
+      const active = btn.dataset.preset === sensitivityPreset;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('active', active);
+    });
+  }
+  function setSensitivity(preset) {
+    if (preset !== 'strict' && preset !== 'balanced' && preset !== 'sensitive') preset = 'balanced';
+    if (preset === sensitivityPreset && anomalies) return;
+    const desc = captureFocus();
+    sensitivityPreset = preset;
+    updatePresetButtons();
+    anomalies = detectAnomalies(T, S, cols, run, { sensitivity: sensitivityPreset });
+    anScoreEvents(anomalies.events);
+    anomalyEvents = anomalies.events;
+    anomalyEpisodes = anBuildEpisodes(anomalyEvents, T);
+    const present = new Set(anomalyEvents.map(ev => ev.type));
+    for (const t of Array.from(uiFilter.types)) if (!present.has(t)) uiFilter.types.delete(t);
+    rebuildVisible();
+    resolveFocus(desc);
+    annotateCharts();
+    tlHoverEv = null;
+    renderAnomalyHeader();
+    renderTypeChips();
+    renderAnomalyTable();
+    syncUI();
+    redrawAll();
+  }
+  function anExportMetric(m) {
+    const ratio = anMetricRatio(m);
+    return {
+      key: m.key, label: m.label, unit: m.unit || '', decimals: m.decimals !== undefined ? m.decimals : null,
+      direction: m.direction,
+      base: isFinite(m.base) ? m.base : null, value: isFinite(m.value) ? m.value : null,
+      delta: isFinite(m.delta) ? m.delta : null, rel: isFinite(m.rel) ? m.rel : null,
+      thr: isFinite(m.thr) ? m.thr : null, ratio: isFinite(ratio) ? ratio : null, idx: m.idx
+    };
+  }
+  function anExportEvent(ev, epId) {
+    return {
+      id: ev.id, episodeId: epId || ev.episodeId || null, type: ev.type, title: ev.title,
+      severity: ev.severity, color: ev.color,
+      start: ev.start, end: ev.end, dur: ev.dur,
+      timeStart: '+' + fmtT(ev.start - T0, true), timeEnd: '+' + fmtT(ev.end - T0, true),
+      cause: ev.cause, causeLabel: anCauseLabel(ev.cause),
+      confidence: ev.confidence, confidencePct: Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100),
+      impact: ev.impact, impactParts: ev.impactParts,
+      sensitivityPreset: sensitivityPreset,
+      summary: ev.summary,
+      metrics: (ev.metrics || []).map(anExportMetric)
+    };
+  }
+  function buildExportPayload() {
+    const episodes = visibleEpisodes.slice().sort(cmpEpisode).map(ep => {
+      const kids = ep.children.slice().sort(cmpEvent);
+      const events = kids.map(ev => anExportEvent(ev, ep.id));
+      return {
+        id: ep.id, start: ep.start, end: ep.end, dur: ep.dur,
+        timeStart: '+' + fmtT(ep.start - T0, true), timeEnd: '+' + fmtT(ep.end - T0, true),
+        severity: ep.severity, color: ep.color,
+        cause: ep.cause, causeLabel: anCauseLabel(ep.cause),
+        causes: ep.causes.slice(), causeLabels: ep.causes.map(anCauseLabel),
+        confidence: ep.confidence, confidencePct: Math.round((isFinite(ep.confidence) ? ep.confidence : 0) * 100),
+        impact: ep.impact, impactParts: ep.impactParts,
+        primaryType: ep.primaryType, primaryEventId: ep.primaryId, primaryTitle: ep.primaryTitle,
+        eventCount: ep.count, eventIds: kids.map(ev => ev.id),
+        summary: ep.summary, sensitivityPreset: sensitivityPreset,
+        metrics: (ep.metrics || []).map(anExportMetric),
+        events
+      };
+    });
+    const events = [];
+    episodes.forEach(ep => ep.events.forEach(ev => events.push(ev)));
+    return {
+      run: { id: run.id || null, label: run.label || null, source: run.source || null },
+      sensitivityPreset: sensitivityPreset,
+      filters: {
+        types: Array.from(uiFilter.types),
+        severity: uiFilter.severity, cause: uiFilter.cause,
+        minConfidence: uiFilter.minConfidence, sort: uiFilter.sort
+      },
+      counts: {
+        events: anomalyEvents.length, episodes: anomalyEpisodes.length,
+        visibleEvents: visibleEvents.length, visibleEpisodes: visibleEpisodes.length
+      },
+      events,
+      episodes
+    };
+  }
+  function csvCell(v) {
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function metricsText(metrics) {
+    return (metrics || []).map(m => {
+      if (m.direction === 'bad') {
+        return m.key + ' observed=' + (isFinite(m.value) ? m.value : '') + ' (bad sample; baseline/threshold n/a)';
+      }
+      const ratio = anMetricRatio(m);
+      return m.key + ' base=' + (isFinite(m.base) ? m.base : '') + ' observed=' + (isFinite(m.value) ? m.value : '') +
+        ' delta=' + (isFinite(m.delta) ? m.delta : '') + ' threshold=' + (isFinite(m.thr) ? m.thr : '') +
+        (isFinite(ratio) ? ' ratio=' + ratio.toFixed(3) : '');
+    }).join('; ');
+  }
+  function downloadTextFile(name, text, mime) {
+    const blob = new Blob([text], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  function exportAnomaliesJson() {
+    const payload = buildExportPayload();
+    const name = String(run.id || 'pols-run').replace(/[^\w.-]+/g, '_') + '-anomalies-' + sensitivityPreset + '.json';
+    downloadTextFile(name, JSON.stringify(payload, null, 2), 'application/json');
+  }
+  function exportAnomaliesCsv() {
+    const payload = buildExportPayload();
+    const head = ['sensitivityPreset', 'kind', 'id', 'parentEpisodeId', 'primaryType', 'eventIds', 'startMs', 'endMs', 'durationMs', 'timeStart', 'timeEnd', 'type', 'title', 'severity', 'cause', 'causeLabel', 'confidence', 'confidencePct', 'impact', 'impactBreakdown', 'eventCount', 'summary', 'metrics'];
+    const rows = [head];
+    const p = payload.sensitivityPreset;
+    for (const ep of payload.episodes) {
+      rows.push([
+        p, 'episode', ep.id, '', ep.primaryType, ep.eventIds.join(';'),
+        ep.start, ep.end, ep.dur, ep.timeStart, ep.timeEnd,
+        ep.primaryType, ep.primaryTitle, ep.severity, ep.cause, ep.causeLabel,
+        ep.confidence, ep.confidencePct, ep.impact, anFmtImpactTitle(ep), ep.eventCount, ep.summary, metricsText(ep.metrics)
+      ]);
+      for (const ev of ep.events) {
+        rows.push([
+          p, 'event', ev.id, ep.id, ev.type, ev.id,
+          ev.start, ev.end, ev.dur, ev.timeStart, ev.timeEnd,
+          ev.type, ev.title, ev.severity, ev.cause, ev.causeLabel,
+          ev.confidence, ev.confidencePct, ev.impact, anFmtImpactTitle(ev), 1, ev.summary, metricsText(ev.metrics)
+        ]);
+      }
+    }
+    const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
+    const name = String(run.id || 'pols-run').replace(/[^\w.-]+/g, '_') + '-anomalies-' + sensitivityPreset + '.csv';
+    downloadTextFile(name, csv, 'text/csv;charset=utf-8');
+  }
+  function bindAnomalyControls() {
+    document.querySelectorAll('#anPresets [data-preset]').forEach(btn => {
+      btn.addEventListener('click', () => setSensitivity(btn.dataset.preset));
+    });
+    $('anSort').addEventListener('change', e => setAnSort(e.target.value));
+    $('anSev').addEventListener('change', e => { uiFilter.severity = e.target.value; onFiltersChanged(); });
+    $('anCause').addEventListener('change', e => { uiFilter.cause = e.target.value; onFiltersChanged(); });
+    $('anConf').addEventListener('change', e => { uiFilter.minConfidence = Number(e.target.value) || 0; onFiltersChanged(); });
+    $('anExportJson').addEventListener('click', exportAnomaliesJson);
+    $('anExportCsv').addEventListener('click', exportAnomaliesCsv);
+  }
 
   // ---------- init ----------
+  anomalies = detectAnomalies(T, S, cols, run, { sensitivity: sensitivityPreset });
+  anScoreEvents(anomalies.events);
+  anomalyEvents = anomalies.events;
+  anomalyEpisodes = anBuildEpisodes(anomalyEvents, T);
+  rebuildVisible();
+  updatePresetButtons();
+  syncFilterControls();
   annotateCharts();
-  buildAnomalySection();
+  renderAnomalyHeader();
+  renderTypeChips();
+  renderAnomalyTable();
+  anTableReady = true;
+  bindAnomalyControls();
   charts.forEach(makeChart);
   syncUI();
   sizeTimeline();
