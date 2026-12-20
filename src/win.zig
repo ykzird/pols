@@ -78,6 +78,34 @@ pub const MSG = extern struct {
     lPrivate: u32,
 };
 
+pub const STARTUPINFOW = extern struct {
+    cb: u32 = 0,
+    lpReserved: ?[*:0]u16 = null,
+    lpDesktop: ?[*:0]u16 = null,
+    lpTitle: ?[*:0]u16 = null,
+    dwX: u32 = 0,
+    dwY: u32 = 0,
+    dwXSize: u32 = 0,
+    dwYSize: u32 = 0,
+    dwXCountChars: u32 = 0,
+    dwYCountChars: u32 = 0,
+    dwFillAttribute: u32 = 0,
+    dwFlags: u32 = 0,
+    wShowWindow: u16 = 0,
+    cbReserved2: u16 = 0,
+    lpReserved2: ?*anyopaque = null,
+    hStdInput: ?HANDLE = null,
+    hStdOutput: ?HANDLE = null,
+    hStdError: ?HANDLE = null,
+};
+
+pub const PROCESS_INFORMATION = extern struct {
+    hProcess: ?HANDLE = null,
+    hThread: ?HANDLE = null,
+    dwProcessId: u32 = 0,
+    dwThreadId: u32 = 0,
+};
+
 pub const ProcPowerInfo = extern struct {
     Number: u32,
     MaxMhz: u32,
@@ -94,6 +122,12 @@ const WM_HOTKEY: u32 = 0x0312;
 const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x00000800;
 const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x00001000;
 const PROCESSOR_INFORMATION: u32 = 11;
+pub const CREATE_NO_WINDOW: u32 = 0x08000000;
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_TIMEOUT: u32 = 0x00000102;
+pub const INFINITE: u32 = 0xFFFFFFFF;
+const EVENT_MODIFY_STATE: u32 = 0x0002;
+const SYNCHRONIZE: u32 = 0x00100000;
 
 extern "kernel32" fn LoadLibraryExW(lpLibFileName: [*:0]const u16, hFile: ?HANDLE, dwFlags: u32) callconv(.winapi) ?HMODULE;
 extern "kernel32" fn GetProcAddress(hModule: HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
@@ -121,6 +155,24 @@ extern "kernel32" fn GetEnvironmentVariableW(lpName: [*:0]const u16, lpBuffer: [
 extern "kernel32" fn GetFileAttributesW(lpFileName: [*:0]const u16) callconv(.winapi) u32;
 extern "kernel32" fn GetModuleFileNameW(hModule: ?HMODULE, lpFilename: [*]u16, nSize: u32) callconv(.winapi) u32;
 extern "kernel32" fn CompareStringOrdinal(lpString1: [*]const u16, cchCount1: c_int, lpString2: [*]const u16, cchCount2: c_int, bIgnoreCase: BOOL) callconv(.winapi) c_int;
+extern "kernel32" fn CreateEventW(lpEventAttributes: ?*anyopaque, bManualReset: BOOL, bInitialState: BOOL, lpName: ?[*:0]const u16) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn OpenEventW(dwDesiredAccess: u32, bInheritHandle: BOOL, lpName: [*:0]const u16) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn SetEvent(hEvent: HANDLE) callconv(.winapi) BOOL;
+extern "kernel32" fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) callconv(.winapi) u32;
+extern "kernel32" fn GetExitCodeProcess(hProcess: HANDLE, lpExitCode: *u32) callconv(.winapi) BOOL;
+extern "kernel32" fn CreateProcessW(
+    lpApplicationName: ?[*:0]const u16,
+    lpCommandLine: [*:0]u16,
+    lpProcessAttributes: ?*anyopaque,
+    lpThreadAttributes: ?*anyopaque,
+    bInheritHandles: BOOL,
+    dwCreationFlags: u32,
+    lpEnvironment: ?*anyopaque,
+    lpCurrentDirectory: ?[*:0]const u16,
+    lpStartupInfo: *STARTUPINFOW,
+    lpProcessInformation: *PROCESS_INFORMATION,
+) callconv(.winapi) BOOL;
+extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) u32;
 
 extern "winmm" fn timeBeginPeriod(uPeriod: u32) callconv(.winapi) u32;
 extern "winmm" fn timeEndPeriod(uPeriod: u32) callconv(.winapi) u32;
@@ -440,6 +492,123 @@ pub fn exeDir(allocator: std.mem.Allocator) []const u8 {
         return allocator.dupe(u8, d) catch ".";
     }
     return ".";
+}
+
+// ---------------------------------------------------------------------------
+// Named events + hidden child processes + exe path
+// ---------------------------------------------------------------------------
+pub fn currentProcessId() u32 {
+    return GetCurrentProcessId();
+}
+
+/// Create (or open, if it already exists) a manual-reset named event, initially unsignaled.
+pub fn createNamedEvent(name: []const u8) ?HANDLE {
+    const w = std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, name) catch return null;
+    defer std.heap.page_allocator.free(w);
+    return CreateEventW(null, 1, 0, w.ptr) orelse return null;
+}
+
+/// Open an existing named event with modify + synchronize access.
+pub fn openExistingEvent(name: []const u8) ?HANDLE {
+    const w = std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, name) catch return null;
+    defer std.heap.page_allocator.free(w);
+    return OpenEventW(EVENT_MODIFY_STATE | SYNCHRONIZE, 0, w.ptr) orelse return null;
+}
+
+pub fn signalEvent(h: HANDLE) bool {
+    return SetEvent(h) != 0;
+}
+
+pub fn closeHandle(h: HANDLE) void {
+    _ = CloseHandle(h);
+}
+
+/// Non-blocking check whether a manual-reset event is signaled.
+pub fn eventSignaled(h: HANDLE) bool {
+    return WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
+}
+
+pub const SpawnedProcess = struct {
+    pid: u32,
+    process: HANDLE,
+};
+
+/// Quote one argument per CommandLineToArgvW rules.
+pub fn appendQuotedArg(out: *std.ArrayList(u8), arg: []const u8) !void {
+    var need_quote = arg.len == 0;
+    for (arg) |c| {
+        if (c == ' ' or c == '\t' or c == '"') {
+            need_quote = true;
+            break;
+        }
+    }
+    if (!need_quote) {
+        try out.appendSlice(arg);
+        return;
+    }
+    try out.append('"');
+    var backslashes: usize = 0;
+    for (arg) |c| {
+        if (c == '\\') {
+            backslashes += 1;
+        } else if (c == '"') {
+            var n = backslashes * 2 + 1;
+            while (n > 0) : (n -= 1) try out.append('\\');
+            try out.append('"');
+            backslashes = 0;
+        } else {
+            var n = backslashes;
+            while (n > 0) : (n -= 1) try out.append('\\');
+            backslashes = 0;
+            try out.append(c);
+        }
+    }
+    var n = backslashes * 2;
+    while (n > 0) : (n -= 1) try out.append('\\');
+    try out.append('"');
+}
+
+/// Spawn `exe_path` with `args` as a hidden child (CREATE_NO_WINDOW, no inherited handles).
+/// The returned process handle must be closed by the caller; the thread handle is closed here.
+pub fn spawnHiddenProcess(allocator: std.mem.Allocator, exe_path: []const u8, args: []const []const u8) ?SpawnedProcess {
+    var cmd = std.ArrayList(u8).init(allocator);
+    defer cmd.deinit();
+    appendQuotedArg(&cmd, exe_path) catch return null;
+    for (args) |a| {
+        cmd.append(' ') catch return null;
+        appendQuotedArg(&cmd, a) catch return null;
+    }
+    const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(allocator, cmd.items) catch return null;
+    defer allocator.free(cmd_w);
+    const exe_w = std.unicode.utf8ToUtf16LeAllocZ(allocator, exe_path) catch return null;
+    defer allocator.free(exe_w);
+
+    var si: STARTUPINFOW = .{};
+    si.cb = @sizeOf(STARTUPINFOW);
+    var pi: PROCESS_INFORMATION = .{};
+    if (CreateProcessW(exe_w.ptr, cmd_w.ptr, null, null, 0, CREATE_NO_WINDOW, null, null, &si, &pi) == 0) return null;
+    if (pi.hThread) |th| _ = CloseHandle(th);
+    const proc = pi.hProcess orelse return null;
+    return .{ .pid = pi.dwProcessId, .process = proc };
+}
+
+pub fn processExited(process: HANDLE) bool {
+    return WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+}
+
+pub fn processExitCodeIfExited(process: HANDLE) ?u32 {
+    if (!processExited(process)) return null;
+    var code: u32 = 0;
+    if (GetExitCodeProcess(process, &code) == 0) return null;
+    return code;
+}
+
+/// Full path of the currently running executable.
+pub fn selfExePath(allocator: std.mem.Allocator) ?[]u8 {
+    var buf: [32768]u16 = undefined;
+    const n = GetModuleFileNameW(null, &buf, buf.len);
+    if (n == 0 or n >= buf.len) return null;
+    return std.unicode.utf16LeToUtf8Alloc(allocator, buf[0..n]) catch null;
 }
 
 // ---------------------------------------------------------------------------
