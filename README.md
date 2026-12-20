@@ -6,7 +6,7 @@ Tiny native telemetry recorder for AMD Radeon (via **ADLX**) + local hub with in
 
 | Binary | Size | What it does |
 |---|---|---|
-| `bin\pols.exe` | ~1.2 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + reports + comparison), `import-amd`, `import`, `sanitize`, `list` — HTML/CSS/JS embedded at compile time |
+| `bin\pols.exe` | ~1.2 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + reports + comparison + auto-tracked games), `import-amd`, `import`, `sanitize`, `list` — HTML/CSS/JS embedded at compile time |
 
 Built with **Zig 0.14.1** (C-level speed and tiny size, manual Win32/ADLX COM bindings, no external packages). The binary is not checked in — build it locally with `build.ps1` (see [Build](#build)).
 
@@ -21,6 +21,7 @@ bin\pols.exe serve
 bin\pols.exe record --label <Game> --watch <Game>.exe --upload http://127.0.0.1:8787/api/runs
 ```
 
+- `pols serve` also exposes an auto-tracked **Games** page at `http://127.0.0.1:8787/games` (linked from the dashboard header). Add games manually or scan installed Steam/Epic games; enabled games start recording automatically when launched and the run is uploaded to the hub. See [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md).
 - Stop recording with **F9**, `Ctrl+C`, or let `--watch <Game>.exe` stop it automatically when the game exits.
 - `--seconds 60` records for a fixed duration.
 - `--interval 50` sets the sample interval in ms (default 50 ms = 20 Hz; ADLX itself refreshes metrics every 250 ms, timestamps are QPC-stamped).
@@ -163,8 +164,26 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 - `GET /api/runs/<id>/pols` download log (legacy alias: `/api/runs/<id>/npf`)
 - `DELETE /api/runs/<id>` delete run
 - `POST /api/import-amd` import latest Adrenalin logs on the server machine
+- `GET /games` embedded auto-tracked games page (`Cache-Control: no-store`)
+- `GET /api/games` list tracked games (`{"games":[Game,...]}`)
+- `POST /api/games` add a game (`{"label":"...","exe":"Game.exe"}`; label optional, `exe` may be a full path; returns `{"game":Game,"added":true|false}`)
+- `PATCH /api/games/<id>` enable/disable a tracked game (`{"enabled":false}`; returns `{"game":Game}`)
+- `DELETE /api/games/<id>` remove a tracked game (returns `{"deleted":"<id>"}`)
+- `POST /api/games/scan` best-effort Steam/Epic discovery (`{}`; returns `{"scanned":N,"added":M,"games":[...]}`)
+- `GET /api/recording` live recording status JSON (`active`, `state` = `idle|recording|stopping`, `gameId`, `label`, `exe`, `pid`, `startedAt`, `lastError`, `lastExitCode`, `lastFinishedAt`)
+- `POST /api/recording/stop` gracefully stop the active recording (`{}`; idle is a 200 no-op; returns status JSON)
 - Hub data lives in `bin\data\runs\*.pols` by default (`-data` flag to change); legacy `*.npf` runs are listed alongside them.
 - The hub uses a compact WinSock-based HTTP/1.1 connection handler with a 10 s per-read/write connection timeout (idle/partial clients are dropped instead of pinning worker threads); supports `Content-Length`, chunked uploads, `Expect: 100-continue`, and `HEAD`.
+
+### Auto-tracked games
+
+`pols serve` runs a background supervisor that watches enabled games' executable basenames (~500 ms polling, case-insensitive), starts a hidden `pols record` child on a launch edge, and stops it cleanly on game exit or via the Games page **Stop** button. Only one recording runs at a time; games already running when the hub starts are not auto-started, and a game is not restarted after a manual stop until it exits (see [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md) for the full contract).
+
+- Tracked games persist in `<data>\games.json` (same `-data` root as `runs\`; version 1, atomic saves, only exe basename/label/source/enabled are stored). Missing or malformed config loads as an empty list.
+- Game discovery uses `POLS_STEAM_DIR` and `POLS_EPIC_MANIFESTS_DIR` env overrides for the Steam root and Epic manifest folder (useful when Steam/Epic live elsewhere and for tests). Manual add/fix always works for other launchers.
+- All `/api/games*` and `/api/recording*` endpoints are loopback-only (non-loopback peers get `403 {"error":"local requests only"}`) and mutating control routes require `Content-Type: application/json` (`415` otherwise, blocking simple cross-site form/fetch requests). No CORS headers are added.
+- Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temp hub data dir + port, fake Steam/Epic roots, and a renamed copy of `ping.exe` as a fake game; exercises manual CRUD/persistence, scan dedupe, content-type guards, auto start/stop via the real recorder, and disabled-game behavior). Auto start/stop uses the real ADLX recorder, so those cases need the target AMD machine with the built `bin\pols.exe`.
+- Not yet included: tray icon, notifications, Windows-login autostart, and launcher discovery beyond Steam/Epic (manual add still covers other launchers).
 
 ## Build
 
@@ -174,7 +193,7 @@ Requirements: **Zig 0.14.1** (no Go, no Visual Studio required). The build scrip
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-`build.ps1` copies `web\report.html`, `web\index.html` and `web\compare.html` into `src\` (so `@embedFile` can pick them up) and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
+`build.ps1` copies `web\report.html`, `web\index.html`, `web\compare.html` and `web\games.html` into `src\` (so `@embedFile` can pick them up) and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
 
 Source layout:
 
@@ -184,16 +203,21 @@ Source layout:
 | `src/adlx.zig` | Dynamic ADLX binding (manual COM vtables) |
 | `src/win.zig` | Win32, WinHTTP upload, timing, CPU/RAM, process watch, hotkey helpers |
 | `src/format.zig` | `POLS`/`NPF1` recording parse/encode, header JSON, report HTML, summaries |
-| `src/record.zig` | `record` command |
-| `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete |
+| `src/record.zig` | `record` command (including `--stop-event` graceful stop) |
+| `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete, games API + supervisor wiring |
+| `src/games.zig` | Auto-tracked games model, JSON persistence, exe/label normalization, Steam/Epic discovery |
+| `src/supervisor.zig` | Background game watcher: process polling, recorder child lifecycle, recording status |
 | `src/amd.zig` | Adrenalin CSV / FrameTime importer |
 | `src/importers.zig` | Afterburner/RivaTuner, HWiNFO, PresentMon and CapFrameX CSV importers + sanitized export |
 | `web/report.html` | Source of truth for the report viewer (single file, placeholder `__POLS_DATA__`, inline CSS/JS, no CDN/deps) |
 | `web/index.html` | Source of truth for the hub dashboard |
 | `web/compare.html` | Source of truth for the hub side-by-side run comparison page |
+| `web/games.html` | Source of truth for the hub auto-tracked games page (`/games`) |
 | `tools/anomaly-check.mjs` | Node regression, recording-inspection and synthetic-injection harness for the report anomaly detector |
 | `tools/import-check.mjs` | Dependency-free synthetic tests for `pols import` formats and `pols sanitize` |
+| `tools/games-check.mjs` | End-to-end tests for auto-tracked games (hub API, discovery, supervisor start/stop) |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
+| `docs/AUTO_TRACKED_GAMES.md` | Auto-tracked games / automatic recording design, API, UI and testing contract |
 | `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |
 | `build.ps1` | Copies web assets, runs `zig build-exe` to `bin\pols.exe` |
 

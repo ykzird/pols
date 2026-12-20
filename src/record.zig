@@ -53,6 +53,7 @@ const Options = struct {
     label: []const u8 = "",
     upload: []const u8 = "",
     watch: []const u8 = "",
+    stop_event: []const u8 = "",
     no_report: bool = false,
     no_csv: bool = false,
     hotkey_vk: i64 = 120, // VK_F9
@@ -67,6 +68,7 @@ pub fn printUsage() void {
         \\  --seconds <n>       auto-stop after n seconds (default: run until F9 / Ctrl+C)
         \\  --label <text>      run label (default: watch exe name or "Pols run")
         \\  --watch <exe>       stop when this process exits (e.g. Starfield.exe)
+        \\  --stop-event <name> stop cleanly when this Windows named event is signaled
         \\  --out <dir>         output root (default: %%USERPROFILE%%\Documents\pols\runs)
         \\  --upload <url>      POST metrics.pols to a Pols hub after the run
         \\  --no-report         skip report.html
@@ -96,6 +98,8 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8) Options {
             o.label = needValue(args, &i, "--label", &o);
         } else if (std.mem.eql(u8, a, "--watch")) {
             o.watch = needValue(args, &i, "--watch", &o);
+        } else if (std.mem.eql(u8, a, "--stop-event")) {
+            o.stop_event = needValue(args, &i, "--stop-event", &o);
         } else if (std.mem.eql(u8, a, "--out")) {
             o.out_root = needValue(args, &i, "--out", &o);
         } else if (std.mem.eql(u8, a, "--upload")) {
@@ -232,6 +236,16 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         printUsage();
         return 2;
     }
+    var stop_event_handle: ?win.HANDLE = null;
+    if (opt.stop_event.len > 0) {
+        stop_event_handle = win.openExistingEvent(opt.stop_event) orelse {
+            win.eprint("error: cannot open stop event \"{s}\" (is Pols Hub running?)\n", .{opt.stop_event});
+            return 2;
+        };
+    }
+    defer {
+        if (stop_event_handle) |h| win.closeHandle(h);
+    }
     win.installCtrlHandler();
     win.g_stop_requested.store(false, .seq_cst);
 
@@ -284,6 +298,9 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) u8 {
     const interval_s: f64 = @as(f64, @floatFromInt(opt.interval_ms)) / 1000.0;
 
     while (true) {
+        if (stop_event_handle) |h| {
+            if (win.eventSignaled(h)) break;
+        }
         if (win.stopRequested()) break;
         if (win.pollHotkey()) win.requestStop();
         if (win.stopRequested()) break;

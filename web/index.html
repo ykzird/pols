@@ -34,9 +34,10 @@ main{max-width:1424px;margin:0 auto;padding:18px 24px 64px}
 .drop:active,.amdimport:active{transform:translateY(0)}
 .drop:focus-visible,.amdimport:focus-visible{outline:none}
 
-button.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;transition:.15s;font-family:inherit}
-button.btn:hover{border-color:#3d4a61;background:#1b2231}
-button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+button.btn,a.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;transition:.15s;font-family:inherit}
+a.btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;white-space:nowrap}
+button.btn:hover,a.btn:hover{border-color:#3d4a61;background:#1b2231;text-decoration:none}
+button.btn:focus-visible,a.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
 button.btn:disabled{opacity:.42;cursor:not-allowed}
 button.btn:disabled:hover{border-color:var(--line);background:var(--panel2)}
 .cmpbtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
@@ -123,6 +124,7 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
     <div><h1>Pols Hub</h1><small>local telemetry run uploads &amp; reports</small></div>
   </a>
   <div class="sp"></div>
+  <a class="btn" href="/games" title="Auto-tracked games">Games</a>
   <button class="btn" id="refresh">Refresh</button>
 </header>
 <main>

@@ -4,9 +4,11 @@ const http = std.http;
 const win = @import("win.zig");
 const format = @import("format.zig");
 const amd = @import("amd.zig");
+const supervisor = @import("supervisor.zig");
 
 const index_html: []const u8 = @embedFile("index.html");
 const compare_html: []const u8 = @embedFile("compare.html");
+const games_html: []const u8 = @embedFile("games.html");
 
 // Per-connection socket I/O timeout (matches the old Go hub's 10 s header timeout).
 // Detached handler threads otherwise block forever on idle/slow clients.
@@ -24,6 +26,7 @@ fn setConnIoTimeouts(sock: std.posix.socket_t) void {
 
 pub const Hub = struct {
     runs_dir: []const u8,
+    supervisor: ?*supervisor.Supervisor = null,
 };
 
 const Resp = struct {
@@ -241,6 +244,53 @@ fn jsonError(alloc: std.mem.Allocator, status: http.Status, msg: []const u8) Res
 
 fn notFoundPlain() Resp {
     return .{ .status = .not_found, .content_type = "text/plain; charset=utf-8", .body = "404 page not found\n" };
+}
+
+fn isJsonRequest(req: *const HttpConn) bool {
+    const ct = req.head.content_type orelse return false;
+    const semi = std.mem.indexOfScalar(u8, ct, ';') orelse ct.len;
+    const media = std.mem.trim(u8, ct[0..semi], " \t");
+    return std.ascii.eqlIgnoreCase(media, "application/json");
+}
+
+fn supervisorError(alloc: std.mem.Allocator, e: anyerror, invalid_msg: []const u8) Resp {
+    return switch (e) {
+        error.NotFound => jsonError(alloc, .not_found, "game not found"),
+        error.InvalidInput => jsonError(alloc, .bad_request, invalid_msg),
+        error.InvalidConfig => jsonError(alloc, .bad_request, "invalid game configuration"),
+        error.OutOfMemory => jsonError(alloc, .internal_server_error, "OutOfMemory"),
+        else => jsonError(alloc, .internal_server_error, @errorName(e)),
+    };
+}
+
+fn supervisorUnavailable(alloc: std.mem.Allocator) Resp {
+    return jsonError(alloc, .internal_server_error, "auto-tracking supervisor unavailable");
+}
+
+/// True for IPv4 127.0.0.0/8, IPv6 ::1, and IPv4-mapped loopback (::ffff:127.0.0.0/104).
+fn isLoopback(addr: std.net.Address) bool {
+    return switch (addr.any.family) {
+        std.posix.AF.INET => blk: {
+            const b: *const [4]u8 = @ptrCast(&addr.in.sa.addr);
+            break :blk b[0] == 127;
+        },
+        std.posix.AF.INET6 => blk: {
+            const b = addr.in6.sa.addr;
+            const zero15 = [_]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            if (std.mem.eql(u8, b[0..15], &zero15) and b[15] == 1) break :blk true;
+            const v4mapped = [_]u8{ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+            break :blk std.mem.eql(u8, b[0..12], &v4mapped) and b[12] == 127;
+        },
+        else => false,
+    };
+}
+
+fn parseJsonObject(alloc: std.mem.Allocator, body: []const u8) !std.json.ObjectMap {
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, alloc, body, .{ .duplicate_field_behavior = .use_last }) catch return error.InvalidJson;
+    return switch (parsed) {
+        .object => |o| o,
+        else => error.InvalidJson,
+    };
 }
 
 fn parseErrMsg(e: anyerror) []const u8 {
@@ -508,7 +558,7 @@ fn buildAnomalyCoreJs(alloc: std.mem.Allocator) ![]u8 {
     return out.toOwnedSlice();
 }
 
-fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn) Resp {
+fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loopback: bool) Resp {
     const target = req.head.target;
     var path = target;
     var query: []const u8 = "";
@@ -518,9 +568,25 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn) Resp {
     }
     const method = req.head.method;
 
+    // Auto-tracking control endpoints are loopback-only (no CORS headers are added).
+    if (std.mem.startsWith(u8, path, "/api/games") or std.mem.startsWith(u8, path, "/api/recording")) {
+        if (!peer_loopback) return jsonError(alloc, .forbidden, "local requests only");
+    }
+
     // GET / — dashboard (server for any method on "/" like Go mux)
     if (std.mem.eql(u8, path, "/")) {
         return .{ .status = .ok, .content_type = "text/html; charset=utf-8", .body = index_html };
+    }
+
+    // GET /games — embedded auto-tracked games UI.
+    if (std.mem.eql(u8, path, "/games") or std.mem.eql(u8, path, "/games/")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "text/html; charset=utf-8",
+            .body = games_html,
+            .cache_control = "no-store",
+        };
     }
 
     // GET /compare?a=<id>&b=<id> — side-by-side run comparison page (query is read client-side).
@@ -576,6 +642,98 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn) Resp {
         } else {
             return jsonError(alloc, .method_not_allowed, "method not allowed");
         }
+    }
+
+    // Auto-tracked games API: list/add/scan/patch/delete.
+    if (std.mem.eql(u8, path, "/api/games")) {
+        if (method == .GET) {
+            const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+            const body = supervisor.listGamesJson(sup, alloc) catch |e| return supervisorError(alloc, e, "invalid game request");
+            return .{ .status = .ok, .content_type = "application/json", .body = body };
+        } else if (method == .POST) {
+            if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+            const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+            const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+            const obj = parseJsonObject(alloc, body) catch return jsonError(alloc, .bad_request, "invalid JSON object");
+            var label: []const u8 = "";
+            var exe: []const u8 = "";
+            if (obj.get("exe")) |v| {
+                switch (v) {
+                    .string => |s| exe = s,
+                    else => return jsonError(alloc, .bad_request, "exe must be a string"),
+                }
+            } else return jsonError(alloc, .bad_request, "exe is required");
+            if (obj.get("label")) |v| {
+                switch (v) {
+                    .string => |s| label = s,
+                    .null => {},
+                    else => return jsonError(alloc, .bad_request, "label must be a string"),
+                }
+            }
+            if (exe.len == 0) return jsonError(alloc, .bad_request, "exe is required");
+            const resp_body = supervisor.addGameJson(sup, alloc, label, exe) catch |e|
+                return supervisorError(alloc, e, "invalid game: exe must be a .exe file name or path");
+            return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+        } else {
+            return jsonError(alloc, .method_not_allowed, "method not allowed");
+        }
+    }
+
+    // POST /api/games/scan — discover installed Steam/Epic games (must match before /api/games/<id>).
+    if (std.mem.eql(u8, path, "/api/games/scan")) {
+        if (method != .POST) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+        const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+        const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        if (trimmed.len > 0) {
+            _ = parseJsonObject(alloc, trimmed) catch return jsonError(alloc, .bad_request, "invalid JSON object");
+        }
+        const resp_body = supervisor.scanGamesJson(sup, alloc) catch |e| return supervisorError(alloc, e, "invalid scan request");
+        return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+    }
+
+    // PATCH/DELETE /api/games/<id>.
+    if (std.mem.startsWith(u8, path, "/api/games/")) {
+        const raw_rest = path["/api/games/".len..];
+        if (raw_rest.len == 0 or std.mem.indexOfScalar(u8, raw_rest, '/') != null) return jsonError(alloc, .not_found, "not found");
+        if (method != .PATCH and method != .DELETE) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        const decoded = percentDecode(alloc, raw_rest) catch return jsonError(alloc, .internal_server_error, "OutOfMemory");
+        const id = sanitizeId(alloc, decoded) catch return jsonError(alloc, .internal_server_error, "OutOfMemory");
+        if (id.len == 0) return jsonError(alloc, .not_found, "game not found");
+        const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+        if (method == .PATCH) {
+            if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+            const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+            const obj = parseJsonObject(alloc, body) catch return jsonError(alloc, .bad_request, "invalid JSON object");
+            const enabled_val = obj.get("enabled") orelse return jsonError(alloc, .bad_request, "enabled must be a boolean");
+            switch (enabled_val) {
+                .bool => {},
+                else => return jsonError(alloc, .bad_request, "enabled must be a boolean"),
+            }
+            const resp_body = supervisor.patchGameJson(sup, alloc, id, body) catch |e|
+                return supervisorError(alloc, e, "enabled must be a boolean");
+            return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+        } else {
+            const resp_body = supervisor.deleteGameJson(sup, alloc, id) catch |e| return supervisorError(alloc, e, "invalid game id");
+            return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+        }
+    }
+
+    // GET /api/recording and POST /api/recording/stop.
+    if (std.mem.eql(u8, path, "/api/recording")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+        const body = supervisor.statusJson(sup, alloc) catch |e| return supervisorError(alloc, e, "invalid recording request");
+        return .{ .status = .ok, .content_type = "application/json", .body = body };
+    }
+    if (std.mem.eql(u8, path, "/api/recording/stop")) {
+        if (method != .POST) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+        const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+        _ = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+        const body = supervisor.stopRecordingJson(sup, alloc) catch |e| return supervisorError(alloc, e, "invalid stop request");
+        return .{ .status = .ok, .content_type = "application/json", .body = body };
     }
 
     if (std.mem.startsWith(u8, path, "/api/runs/")) {
@@ -654,6 +812,7 @@ fn jsonStrAlloc(alloc: std.mem.Allocator, s: []const u8) []const u8 {
 
 fn handleConnection(conn: std.net.Server.Connection, hub: Hub) void {
     defer conn.stream.close();
+    const peer_loopback = isLoopback(conn.address);
     // Apply socket read/write timeouts before receiveHead()/body reads so idle
     // or partial HTTP requests cannot pin a worker thread forever.
     setConnIoTimeouts(conn.stream.handle);
@@ -667,7 +826,7 @@ fn handleConnection(conn: std.net.Server.Connection, hub: Hub) void {
     var path = target;
     if (std.mem.indexOfScalar(u8, target, '?')) |q| path = target[0..q];
     const method_name = @tagName(req.head.method);
-    const r = dispatch(alloc, &hub, &req);
+    const r = dispatch(alloc, &hub, &req, peer_loopback);
     respond(&req, r);
     logRequest(method_name, path, win.nowSec() - start);
 }
@@ -757,7 +916,25 @@ pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
     defer listener.deinit();
     logInfo("Pols Hub listening on http://{s}", .{addr});
     logInfo("data directory: {s}", .{runs_dir});
-    const hub = Hub{ .runs_dir = runs_dir };
+
+    // Auto-tracking supervisor: always uploads back to this hub on 127.0.0.1 even
+    // when the listener is bound to 0.0.0.0/localhost.
+    var listen_port = address.getPort();
+    if (listen_port == 0) listen_port = listener.listen_address.getPort();
+    const upload_url = std.fmt.allocPrint(alloc, "http://127.0.0.1:{d}/api/runs", .{listen_port}) catch "";
+    var sup: ?*supervisor.Supervisor = null;
+    if (upload_url.len > 0) {
+        if (supervisor.create(alloc, data_dir, runs_dir, upload_url)) |s| {
+            supervisor.start(s);
+            sup = s;
+            logInfo("auto-tracked games: {s}", .{upload_url});
+        } else |e| {
+            logInfo("auto-tracked games unavailable: {s}", .{@errorName(e)});
+        }
+    } else {
+        logInfo("auto-tracked games unavailable: out of memory", .{});
+    }
+    const hub = Hub{ .runs_dir = runs_dir, .supervisor = sup };
     while (true) {
         const conn = listener.accept() catch {
             win.sleepMs(5);
