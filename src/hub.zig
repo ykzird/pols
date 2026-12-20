@@ -7,7 +7,7 @@ const amd = @import("amd.zig");
 
 const index_html: []const u8 = @embedFile("index.html");
 
-const Hub = struct {
+pub const Hub = struct {
     runs_dir: []const u8,
 };
 
@@ -176,12 +176,12 @@ fn runInfoJson(alloc: std.mem.Allocator, info: format.RunInfo) ![]u8 {
     return out.toOwnedSlice();
 }
 
-const SaveResult = struct {
+pub const SaveResult = struct {
     info: format.RunInfo,
     path: []const u8,
 };
 
-fn saveNpf(alloc: std.mem.Allocator, hub: *const Hub, npf: *const format.NPF, raw_in: []const u8) !SaveResult {
+pub fn saveNpf(alloc: std.mem.Allocator, hub: *const Hub, npf: *const format.NPF, raw_in: []const u8) !SaveResult {
     const base = try sanitizeId(alloc, npf.header.id);
     const id = try uniqueId(alloc, hub, base);
     var raw: []const u8 = raw_in;
@@ -459,7 +459,7 @@ fn parseAddr(addr: []const u8) !std.net.Address {
     return std.net.Address.parseIp(host, port) catch return error.BadAddr;
 }
 
-fn defaultDataDir(alloc: std.mem.Allocator) []const u8 {
+pub fn defaultDataDir(alloc: std.mem.Allocator) []const u8 {
     return std.fs.path.join(alloc, &.{ win.exeDir(alloc), "data" }) catch "data";
 }
 
@@ -470,6 +470,10 @@ pub fn printUsage() void {
         \\  pols record [options]              record an ADLX run (see: pols record --help)
         \\  pols serve [-addr host:port] [-data dir]   serve dashboard + reports (default 127.0.0.1:8787)
         \\  pols import-amd [dir] [-data dir]  import latest Adrenalin CSV/FrameTime logs
+        \\  pols import <file> [-format auto|afterburner|hwinfo|presentmon|capframex] [-label text] [-data dir]
+        \\                                     import an Afterburner/RivaTuner, HWiNFO, PresentMon or CapFrameX log
+        \\  pols sanitize <file> [-out path] [-label text] [-force]
+        \\                                     write a redacted .pols copy for sharing
         \\  pols list [-data dir]              list runs as JSON
         \\
     , .{});

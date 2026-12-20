@@ -81,6 +81,7 @@ button.badge{appearance:none;cursor:pointer;font-family:inherit;transition:.15s}
 button.badge:hover{border-color:#4b5b74}
 button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
 .badge.amd{border-color:rgba(94,200,255,.4);color:#a9e0ff;background:rgba(94,200,255,.08)}
+.badge.ext{border-color:rgba(167,139,250,.42);color:#d7c8ff;background:rgba(167,139,250,.09)}
 .badge.np{border-color:rgba(255,92,77,.45);color:#ffb0a6;background:rgba(255,92,77,.10)}
 
 .empty{color:var(--muted);font-size:13px;padding:34px 16px;text-align:center}
@@ -142,7 +143,16 @@ const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.displa
 const fmtDur = ms => { ms = Math.max(0, +ms || 0); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); };
 const fmtN = (v, d = 1) => (v === null || v === undefined || !isFinite(v)) ? '—' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const has = v => v !== null && v !== undefined && isFinite(v);
-const srcInfo = r => r.source === 'amd-adrenalin' ? { key: 'adrenalin', cls: 'amd', txt: 'Adrenalin log' } : { key: 'poller', cls: 'np', txt: 'Pols poller' };
+const SOURCE_DEFS = [
+  { source: 'amd-adrenalin', key: 'adrenalin', cls: 'amd', txt: 'Adrenalin log' },
+  { source: 'msi-afterburner', key: 'afterburner', cls: 'ext', txt: 'Afterburner' },
+  { source: 'hwinfo', key: 'hwinfo', cls: 'ext', txt: 'HWiNFO' },
+  { source: 'presentmon', key: 'presentmon', cls: 'ext', txt: 'PresentMon' },
+  { source: 'capframex', key: 'capframex', cls: 'ext', txt: 'CapFrameX' },
+  { source: 'pols', key: 'poller', cls: 'np', txt: 'Pols poller' },
+];
+const POLLER_INFO = { key: 'poller', cls: 'np', txt: 'Pols poller' };
+const srcInfo = r => { const d = SOURCE_DEFS.find(x => x.source === r.source); return d || POLLER_INFO; };
 const fmtWhen = iso => { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; return d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
 const metric = (s, key, digits, suffix) => has(s[key]) ? fmtN(s[key], digits) + (suffix || '') : '—';
 const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -179,15 +189,13 @@ function sortRuns(runs) {
 
 function renderFilters() {
   const box = $('tagFilters'); box.innerHTML = '';
-  const counts = { all: allRuns.length, poller: 0, adrenalin: 0 };
-  allRuns.forEach(r => { counts[srcInfo(r).key]++; });
-  const defs = [
-    { key: 'all', label: 'All', cls: '' },
-    { key: 'poller', label: 'Pols poller', cls: 'np' },
-    { key: 'adrenalin', label: 'Adrenalin log', cls: 'amd' }
-  ];
+  const counts = { all: allRuns.length };
+  allRuns.forEach(r => { const k = srcInfo(r).key; counts[k] = (counts[k] || 0) + 1; });
+  const defs = [{ key: 'all', label: 'All', cls: '' }].concat(
+    SOURCE_DEFS.map(d => ({ key: d.key, label: d.txt, cls: d.cls }))
+  );
   defs.forEach(d => {
-    if (d.key !== 'all' && counts[d.key] === 0) return;
+    if (d.key !== 'all' && !counts[d.key]) return;
     const b = document.createElement('button');
     b.className = 'fchip'; b.type = 'button';
     b.setAttribute('aria-pressed', activeTag === d.key ? 'true' : 'false');

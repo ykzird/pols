@@ -6,7 +6,7 @@ Tiny native telemetry recorder for AMD Radeon (via **ADLX**) + local hub with in
 
 | Binary | Size | What it does |
 |---|---|---|
-| `bin\pols.exe` | ~2.2 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + reports), `import-amd`, `list` — HTML/CSS/JS embedded at compile time |
+| `bin\pols.exe` | ~2.3 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + reports), `import-amd`, `import`, `sanitize`, `list` — HTML/CSS/JS embedded at compile time |
 
 Built with **Zig 0.14.1** (C-level speed and tiny size, manual Win32/ADLX COM bindings, no external packages). The binary is not checked in — build it locally with `build.ps1` (see [Build](#build)).
 
@@ -40,6 +40,10 @@ Files per run in the output folder:
 pols record [options]                        record an ADLX run (see: pols record --help)
 pols serve [-addr host:port] [-data dir]     serve dashboard + reports (default 127.0.0.1:8787, data = <exe dir>\data)
 pols import-amd [dir] [-data dir]            import Adrenalin CSV/FrameTime logs (default dir %LOCALAPPDATA%\AMD\CN)
+pols import <file> [-format auto|afterburner|hwinfo|presentmon|capframex] [-label text] [-data dir]
+                                             import an existing Afterburner/RivaTuner, HWiNFO, PresentMon or CapFrameX log
+pols sanitize <file> [-out path] [-label text] [-force]
+                                             write a redacted .pols copy for sharing
 pols list [-data dir]                        list runs as JSON
 ```
 
@@ -69,6 +73,54 @@ bin\pols.exe import-amd [optional-folder] [-data <hub-data-dir>]
 
 Default folder is `%LOCALAPPDATA%\AMD\CN`; it pairs the newest `Hardware.<ts>.CSV` + `FPS.Latency.<ts>.CSV` + nearest `*.FrameTime`. The FrameTime file is treated as microseconds (used for true avg / 1% low / 0.1% low FPS cards); Hardware is 1 Hz and FPS.Latency is merged by nearest timestamp.
 
+### Importing existing logs (Afterburner, HWiNFO, PresentMon, CapFrameX)
+
+```powershell
+bin\pols.exe import <file> [-format auto|afterburner|hwinfo|presentmon|capframex] [-label "text"] [-data <hub-data-dir>]
+```
+
+`-format auto` (default) detects the format from the filename and CSV header (bracketed units/filename hint for HWiNFO, presence of PresentMon columns/process columns, CapFrameX metadata/filename, generic frame-time headers as CapFrameX, otherwise hardware sensor logs as Afterburner). Unsupported files and CapFrameX JSON captures exit nonzero with a clear error. The imported run is saved into `<data>\runs\<id>.pols`, appears in `pols list`, and renders in the hub report. The command prints the run info JSON and `run saved in <path>` like `import-amd`.
+
+**CSV handling (all importers):** UTF-8 BOM, CRLF/LF, quoted fields (including embedded commas/newlines), comma/semicolon/tab delimiter auto-detection, locale decimal commas (where unambiguous), and `N/A` / empty / `-` / `--` / `NaN` / `Inf` values mapped to missing (`NaN f32`). Malformed rows are skipped safely. Dates accept ISO `YYYY-MM-DD`, compact `YYYYMMDD`, and locale orders with `-`, `/` or `.`; when the order is ambiguous the parser prefers day-first for `.`/`-` and month-first for `/` (unambiguous day/month values anywhere in the file override the default). Naive timestamps are treated as local time and emitted as RFC3339 via `win.formatRfc3339Local`. Hardware timestamps use separate `Date`+`Time` or a combined timestamp column; HWiNFO fractional seconds are preserved to millisecond precision.
+
+**Hardware logs (Afterburner/RivaTuner, HWiNFO):**
+- Sensor columns are matched case-insensitively and unit-tolerantly (text plus trailing `[unit]` or `(unit)`): GPU usage/utilization, GPU temp (edge), GPU hotspot/hot spot/junction, GPU power, GPU core clock, GPU memory clock, GPU fan speed/RPM, GPU voltage, GPU memory usage (VRAM MB or %), CPU total usage, CPU package power, CPU temp (`CPU (Tctl/Tdie)`, `CPU Package`, core/die temps), CPU core/effective clock, physical memory used/load (RAM MB or %), and FPS/framerate/frame time if present. The **first matching column with data** (left-to-right) wins; columns with no finite data are skipped.
+- Obvious unit conversions are applied: CPU clock MHz→GHz (matching the Adrenalin importer convention) or GHz kept as GHz; GPU clocks GHz/kHz→MHz; voltage V→mV; memory GB/KB/TB/bytes→MB (binary, 1 GB = 1024 MB); power kW/mW→W; temperature °F→°C. Unitless columns use the tool conventions (temperatures °C, power W, clocks MHz for GPU / MHz-or-magnitude for CPU, voltage mV-or-magnitude, memory MB, fan RPM).
+- Column keys/labels/units/decimals/charts/colors follow `src/amd.zig`/`src/record.zig` (`fps`, `gpu_usage`, `gpu_temp`, `gpu_hotspot`, `gpu_power`, `gpu_sclk`, `gpu_mclk`, `gpu_fan`, `gpu_voltage`, `gpu_vram`, `ram_pct`/`ram_used`, `cpu_usage`, `cpu_temp`, `cpu_power`, `cpu_freq`, plus `gpu_vram_pct` if only percent VRAM is logged). Unsupported sensor types are ignored.
+- Header metadata: deterministic id `afterburner-YYYYMMDD-HHMMSS` / `hwinfo-YYYYMMDD-HHMMSS` from the first valid row (the hub appends `-2`, `-3`, … on collisions), source `msi-afterburner` / `hwinfo`, label override or `<Tool> log · <file stem>`, notes describing sample/skip counts, `durationMs` from first to last sample, sampler interval/rate from the median positive timestamp delta, and empty `stats` (the report derives sampled FPS/1% low from the `fps` column).
+
+**Frame-time logs (PresentMon 1.x/2.x, CapFrameX CSV):**
+- Time column: `TimeInSeconds` (seconds), `TimeInMs`/`TimeMs` (ms), or `CPUStartTime`/`Time`/`Timestamp` (auto-detected by comparing timestamp deltas against frame times; if no time column exists, time is synthesized from cumulative frame times).
+- Frame time column preference: `msBetweenPresents`, then `FrameTime`/`FrameTimeMs`, then `msBetweenDisplayChange` (first candidate with positive data wins). Non-finite, zero and negative frame times are skipped.
+- Multiple processes (`Application`/`ProcessName`/`Process`): the **dominant process by count of valid frames** is imported (ties broken lexicographically by process name) so the result is deterministic; other processes are ignored and mentioned in notes.
+- Aggregation uses deterministic **100 ms bins** (10 Hz) anchored at the first selected frame (`TimeInSeconds` may start at any offset; relative timestamps start at 0). Each non-empty bin emits the columns `fps` (frames ÷ bin duration, i.e. frames × 10 for 100 ms bins), `frame_ms` (average frame time in ms), and `frametime` (**maximum** frame time in the bin so stutter stays detectable; labelled `Peak frame time`). Empty bins are omitted so long gaps remain visible as timestamp jumps. `durationMs` is the covered bin span (last bin index + 1 × 100 ms). The report summary prefers `stats` frame-time aggregates:
+  `fpsAvgFrames = 1000 / mean(frame ms)`, `fps1Low = 1000 / p99`, `fps01Low = 1000 / p999`, `frameP99Ms`, `frameP999Ms`, `frameCount` (same percentile convention as `src/amd.zig`), all sorted by key.
+- Header metadata: deterministic id `presentmon-<sha256-prefix>` / `capframex-<sha256-prefix>` (or timestamp suffix when an absolute Unix-epoch time column is detected), source `presentmon` / `capframex`, label override or `<process> · <Tool> log` (fallback `<Tool> log · <file stem>`), `startedAt` RFC3339 only when an absolute epoch timestamp is detected (relative logs leave it empty), sampler `intervalMs=100`, `rateHz=10`, samples = emitted bins.
+- CapFrameX: CSV exports with PresentMon-like or `Time`/`FrameTime` columns are supported (metadata/title lines before the header are skipped). **CapFrameX JSON captures are not supported** and return a clear error — export the capture as CSV from CapFrameX.
+
+Run `node tools\import-check.mjs` for dependency-free synthetic regression tests covering all importers, BOM/quotes/decimal commas/N/A, multiple processes, sanitize redaction/overwrite rules, and unsupported formats (no real recordings needed; temp files are cleaned up).
+
+### Sanitized export for sharing
+
+```powershell
+bin\pols.exe sanitize <file .pols|.npf> [-out <path>] [-label "text"] [-force]
+```
+
+Reads an existing Pols recording and writes a sanitized `.pols` copy (the input is never modified):
+
+- **Default output:** `<stem>.shared.pols` next to the input. Refuses to overwrite an existing file unless `-force` is passed; refuses `-out` pointing at the input even with `-force`.
+- **Id:** deterministic pseudonymous `shared-<16 hex chars>` = first 8 bytes of SHA-256 over the original input bytes (stable for the same file, no personal data).
+- **Label:** cleared to `Shared run` (override with `-label`). **Notes:** cleared.
+- **StartedAt:** truncated to date-only `YYYY-MM-DD` (time-of-day and timezone offset removed); cleared if it does not begin with an ISO date.
+- **Preserved:** columns (keys/labels/units/decimals/chart/colors), sampler, duration, samples/timestamps/values, stats, source, and GPU model/VRAM total metadata (useful for corpus provenance; no timestamps or process names remain in the header).
+- **Output:** prints a JSON summary `{ "output", "id", "bytes", "samples", "redactions": ["id","label","notes","startedAt"] }` to stdout and exits nonzero with a clear error on invalid input or overwrite refusal.
+
+**Privacy rules for recordings:**
+- Contributions are **opt-in only** — no automatic upload or telemetry.
+- **Never commit personal recordings** (raw or sanitized) to the main Pols repository or attach them to ordinary issues.
+- Share only sanitized copies via the separate corpus workflow (e.g. a dedicated `pols-corpus` repo/release assets or maintainer-arranged folder; see [`docs/CONTRIBUTING_LOGS.md`](docs/CONTRIBUTING_LOGS.md) for the checklist).
+- Review a sanitized file before sharing: it still contains hardware model, source tool, date-only start, and generic sensor columns — game/process names, user labels, notes, and time-of-day are removed by `pols sanitize`.
+
 ### Hub API
 
 - `GET /` dashboard (brand/logo link back to home; runs rendered as a sortable table with tag filters; drop/import actions stay quiet until hover/focus)
@@ -94,17 +146,20 @@ Source layout:
 
 | Path | Role |
 |---|---|
-| `src/main.zig` | CLI dispatch (`record` / `serve` / `import-amd` / `list`) |
+| `src/main.zig` | CLI dispatch (`record` / `serve` / `import-amd` / `import` / `sanitize` / `list`) |
 | `src/adlx.zig` | Dynamic ADLX binding (manual COM vtables) |
 | `src/win.zig` | Win32, WinHTTP upload, timing, CPU/RAM, process watch, hotkey helpers |
 | `src/format.zig` | `POLS`/`NPF1` recording parse/encode, header JSON, report HTML, summaries |
 | `src/record.zig` | `record` command |
 | `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete |
 | `src/amd.zig` | Adrenalin CSV / FrameTime importer |
+| `src/importers.zig` | Afterburner/RivaTuner, HWiNFO, PresentMon and CapFrameX CSV importers + sanitized export |
 | `web/report.html` | Source of truth for the report viewer (single file, placeholder `__POLS_DATA__`, inline CSS/JS, no CDN/deps) |
 | `web/index.html` | Source of truth for the hub dashboard |
 | `tools/anomaly-check.mjs` | Node regression, recording-inspection and synthetic-injection harness for the report anomaly detector |
+| `tools/import-check.mjs` | Dependency-free synthetic tests for `pols import` formats and `pols sanitize` |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
+| `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |
 | `build.ps1` | Copies web assets, runs `zig build-exe` to `bin\pols.exe` |
 
 ## License
