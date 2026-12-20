@@ -22,10 +22,12 @@ bin\pols.exe record --label <Game> --watch <Game>.exe --upload http://127.0.0.1:
 ```
 
 - `pols serve` also exposes an auto-tracked **Games** page at `http://127.0.0.1:8787/games` (linked from the dashboard header). Add games manually, scan supported launchers, or use **Record now**; enabled games start recording automatically when launched and the run is uploaded to the hub. See [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md).
+- The experimental **Library** workspace at `http://127.0.0.1:8787/library` groups sessions by game, shows client-side performance charts and anomaly summaries, and includes hub settings. `/` remains the default dashboard.
 - Stop recording with **F9**, `Ctrl+C`, or let `--watch <Game>.exe` stop it automatically when the game exits.
 - `--seconds 60` records for a fixed duration.
 - `--interval 50` sets the sample interval in ms (default 50 ms = 20 Hz; ADLX itself refreshes metrics every 250 ms, timestamps are QPC-stamped).
 - `--upload <url>` (or env `POLS_UPLOAD`) POSTs `metrics.pols` to the hub after the run; the hub also serves the report at `/run/<id>`.
+- Optional `--game-id <id>` and `--game-exe <exe>` flags attach a game association to a recording for deterministic Library grouping.
 - `--out <dir>` default: `%USERPROFILE%\Documents\pols\runs\<run-id>\`.
 - For backwards compatibility `bin\pols.exe --label ...` (old poller flags without the `record` subcommand) still works.
 
@@ -157,10 +159,11 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 ### Hub API
 
 - `GET /` dashboard (brand/logo link back to home; runs rendered as a sortable table with tag filters, anomaly columns/filter chips and peer-baseline rate comparison; drop/import actions stay quiet until hover/focus; per-row compare checkboxes select up to two runs and enable the **Compare** button)
+- `GET /library` game-centric Library workspace (experimental; grouped sessions, client-side charts/anomaly summaries and Settings; `/` remains the default home)
 - `GET /compare?a=<id>&b=<id>` side-by-side run comparison page (A/B selectors + swap, summary metric table with Δ, anomaly events/episodes/high/rate and per-type event breakdown via the shared client-side detector, report links)
 - `GET /anomaly-core.js` shared anomaly detector core extracted from the report template at runtime (no-store; exposes `window.PolsAnomaly`)
 - `GET /api/runs` list runs with summaries
-- `POST /api/runs` upload raw `.pols` (or legacy `.npf`) (`Content-Type: application/octet-stream`)
+- `POST /api/runs` upload raw `.pols` (or legacy `.npf`) (`Content-Type: application/octet-stream`); optional `gameId` / `gameExe` header metadata is exposed by list and detail responses
 - `GET /run/<id>` interactive report (also `/run/<id>/report.html`)
 - `GET /api/runs/<id>/pols` download log (legacy alias: `/api/runs/<id>/npf`)
 - `DELETE /api/runs/<id>` delete run
@@ -175,8 +178,11 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 - `POST /api/recording/start` start a tracked game now (`{"gameId":"..."}`) or an ad-hoc executable (`{"label":"...","exe":"Game.exe"}`); returns status JSON, `404` for unknown game and `409` if a recording is active/stopping
 - `POST /api/recording/stop` gracefully stop the active recording (`{}`; idle is a 200 no-op; returns status JSON)
 - `GET /api/autostart` get Windows-login autostart status (`{"enabled":bool,"command":"..."}`); `PUT /api/autostart` with `{"enabled":true|false}` sets it and returns the status
+- `GET /api/settings` get persisted settings and `dataDir`; `PUT /api/settings` partially updates the five boolean options (`notifyStarted`, `notifyFinished`, `notifyErrors`, `showTrayIcon`, `startMinimized`)
+- `POST /api/settings/open-data` open the hub data folder in Explorer (`POLS_NO_OPEN=1` is a test seam)
 - `POST /api/shutdown` request graceful hub shutdown (`{}`; returns `{"shuttingDown":true}`)
 - Hub data lives in `bin\data\runs\*.pols` by default (`-data` flag to change); legacy `*.npf` runs are listed alongside them.
+- Settings are stored at `<data>\settings.json`. `/api/settings*`, games, recording, autostart and shutdown control routes are loopback-only (non-loopback peers get `403 {"error":"local requests only"}`); mutating control routes require `Content-Type: application/json` (`415` otherwise, blocking simple cross-site form/fetch requests). No CORS headers are added.
 - The hub uses a compact WinSock-based HTTP/1.1 connection handler with a 10 s per-read/write connection timeout (idle/partial clients are dropped instead of pinning worker threads); supports `Content-Length`, chunked uploads, `Expect: 100-continue`, and `HEAD`.
 
 ### Auto-tracked games
@@ -185,10 +191,25 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 
 - Tracked games persist in `<data>\games.json` (same `-data` root as `runs\`; version 1, atomic saves, only exe basename/label/source/enabled are stored). Missing or malformed config loads as an empty list.
 - Game discovery includes Steam, Epic, GOG, EA and Ubisoft Connect. `POLS_STEAM_DIR` and `POLS_EPIC_MANIFESTS_DIR` override Steam/Epic roots; `POLS_GOG_REG_KEY`, `POLS_EA_REG_KEY` and `POLS_UBISOFT_REG_KEY` replace their registry roots with HKCU subkeys for tests. `POLS_AUTOSTART_REG_KEY` similarly redirects autostart's Run key for tests. These seams should not normally be set by users. Xbox/Game Pass installs under protected `WindowsApps` are not scanned; add those games manually.
-- Games, recording, autostart and shutdown control endpoints are loopback-only (non-loopback peers get `403 {"error":"local requests only"}`); mutating control routes require `Content-Type: application/json` (`415` otherwise, blocking simple cross-site form/fetch requests). No CORS headers are added.
-- Tray icon is enabled by default; double-click opens the dashboard and the context menu offers **Open Pols Hub**, **Stop recording** and **Quit**. Notifications report recording start, completion and errors. `serve --no-tray` or `POLS_NO_TRAY=1` disables the tray; `serve --hidden` hides the console (the tray remains enabled unless disabled separately).
-- **Start with Windows** stores a quoted `pols.exe serve --hidden` command in the current user's Windows Run key. `POST /api/shutdown`, Ctrl+C/Break/Close and tray **Quit** use graceful shutdown: the hub asks the recorder to finalize and upload before exiting (bounded wait; a hard-killed hub cannot coordinate recorder shutdown).
+- Tray icon is enabled by default; double-click opens the dashboard and the context menu offers **Open Pols Hub**, **Stop recording** and **Quit**. Settings can hide the icon or filter recording-start, completion and error notifications. `serve --no-tray` or `POLS_NO_TRAY=1` disables the tray; `serve --hidden` hides the console (the tray remains enabled unless disabled separately).
+- **Start with Windows** stores a quoted `pols.exe serve --hidden` command in the current user's Windows Run key by default. The `startMinimized` setting rewrites the command to `serve` when disabled. `POST /api/shutdown`, Ctrl+C/Break/Close and tray **Quit** use graceful shutdown: the hub asks the recorder to finalize and upload before exiting (bounded wait; a hard-killed hub cannot coordinate recorder shutdown).
 - Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temporary hub, fake launcher roots/registry keys and renamed `ping.exe` executables). Recorder start/stop/shutdown cases invoke the real ADLX recorder and need a compatible AMD machine with the built `bin\pols.exe`; hubs run with `POLS_NO_TRAY=1`.
+- Run `node tools\library-check.mjs` for synthetic Library/API end-to-end checks. It seeds temporary recordings and settings, uses isolated registry/launcher paths, and runs an optional headless Edge smoke test when Edge and Node's built-in WebSocket are available.
+
+### Game-centric Library and recording metadata
+
+`/library` is an experimental workspace; the existing runs dashboard at `/` stays the default home. The responsive Library page groups recordings under tracked games, displays recent sessions, FPS charts and anomaly summaries, and includes an in-page Settings view. Runs are grouped first by `gameId`, then by a matching `gameExe` basename, then by normalized label/exe stem. Runs with no tracked match are shown under untracked game groups.
+
+- `pols record --game-id <id> --game-exe <exe>` accepts optional game metadata (either flag can be used alone). New `.pols` headers may contain string fields `gameId` and `gameExe`; `/api/runs` and `/api/runs/<id>` include these fields when present. Existing recordings without them remain valid and omit the fields.
+- The supervisor supplies both values for tracked auto-recording and tracked **Record now** sessions. Ad-hoc **Record now** sessions carry `gameExe` only. Standalone recordings can pass either flag directly.
+
+The Library Settings view controls Windows startup, start-minimized behavior, recording notifications, the tray icon, hub address and data-folder actions. Settings persist in `<data>/settings.json` (default values enable all five options):
+
+- `GET /api/settings` returns `version`, `notifyStarted`, `notifyFinished`, `notifyErrors`, `showTrayIcon`, `startMinimized` and the read-only `dataDir`.
+- `PUT /api/settings` accepts one or more boolean fields from that list, excluding `version` and `dataDir`. Unknown fields, empty objects and invalid values are rejected.
+- `POST /api/settings/open-data` opens the hub data directory in Explorer. The test-only `POLS_NO_OPEN=1` seam skips Explorer and still returns `{"opened":true}`.
+- `startMinimized` controls the autostart command: enabled autostart is `"<pols.exe>" serve --hidden` when true and `"<pols.exe>" serve` when false. Changing it rewrites an existing autostart entry.
+- `showTrayIcon` adds or removes the tray icon at runtime. `notifyStarted`, `notifyFinished` and `notifyErrors` independently control the matching tray notifications.
 
 ## Build
 
@@ -198,7 +219,7 @@ Requirements: **Zig 0.14.1** (no Go, no Visual Studio required). The build scrip
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-`build.ps1` copies `web\report.html`, `web\index.html`, `web\compare.html` and `web\games.html` into `src\` (so `@embedFile` can pick them up) and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
+`build.ps1` copies `web\report.html`, `web\index.html`, `web\compare.html`, `web\games.html` and `web\library.html` into `src\` (so `@embedFile` can pick them up) and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
 
 Source layout:
 
@@ -209,8 +230,9 @@ Source layout:
 | `src/win.zig` | Win32 process/event/registry/shell helpers, WinHTTP upload, timing, CPU/RAM, hotkey helpers |
 | `src/format.zig` | `POLS`/`NPF1` recording parse/encode, header JSON, report HTML, summaries |
 | `src/record.zig` | `record` command (including `--stop-event` graceful stop) |
-| `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete, games API + supervisor wiring |
+| `src/hub.zig` | HTTP server, routes, dashboard/Library/reports, upload/download/delete, games/settings APIs + supervisor wiring |
 | `src/games.zig` | Auto-tracked games model, JSON persistence, exe/label normalization, launcher discovery |
+| `src/settings.zig` | Hub settings model and `<data>\settings.json` persistence |
 | `src/supervisor.zig` | Background game watcher: process polling, recorder child lifecycle, recording status, manual start/graceful shutdown |
 | `src/tray.zig` | Hidden-window Windows tray icon, context menu, tooltip and balloon notifications |
 | `src/autostart.zig` | Windows-login autostart (`HKCU\...\Run` value) read/write helpers |
@@ -220,9 +242,11 @@ Source layout:
 | `web/index.html` | Source of truth for the hub dashboard |
 | `web/compare.html` | Source of truth for the hub side-by-side run comparison page |
 | `web/games.html` | Source of truth for the hub auto-tracked games page (`/games`) |
+| `web/library.html` | Source of truth for the experimental game-centric Library and Settings UI (`/library`) |
 | `tools/anomaly-check.mjs` | Node regression, recording-inspection and synthetic-injection harness for the report anomaly detector |
 | `tools/import-check.mjs` | Dependency-free synthetic tests for `pols import` formats and `pols sanitize` |
 | `tools/games-check.mjs` | End-to-end tests for auto-tracked games (hub API, discovery, manual start, graceful shutdown, tray/autostart, supervisor start/stop) |
+| `tools/library-check.mjs` | End-to-end tests for Library routes, recording metadata, settings/autostart and optional headless Edge smoke |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
 | `docs/AUTO_TRACKED_GAMES.md` | Auto-tracked games / automatic recording design, API, UI and testing contract |
 | `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |
