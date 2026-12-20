@@ -27,6 +27,7 @@ fn setConnIoTimeouts(sock: std.posix.socket_t) void {
 pub const Hub = struct {
     runs_dir: []const u8,
     supervisor: ?*supervisor.Supervisor = null,
+    shutdown: ?*std.atomic.Value(bool) = null,
 };
 
 const Resp = struct {
@@ -257,6 +258,7 @@ fn supervisorError(alloc: std.mem.Allocator, e: anyerror, invalid_msg: []const u
     return switch (e) {
         error.NotFound => jsonError(alloc, .not_found, "game not found"),
         error.InvalidInput => jsonError(alloc, .bad_request, invalid_msg),
+        error.AlreadyActive => jsonError(alloc, .conflict, "recording already active"),
         error.InvalidConfig => jsonError(alloc, .bad_request, "invalid game configuration"),
         error.OutOfMemory => jsonError(alloc, .internal_server_error, "OutOfMemory"),
         else => jsonError(alloc, .internal_server_error, @errorName(e)),
@@ -569,7 +571,10 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
     const method = req.head.method;
 
     // Auto-tracking control endpoints are loopback-only (no CORS headers are added).
-    if (std.mem.startsWith(u8, path, "/api/games") or std.mem.startsWith(u8, path, "/api/recording")) {
+    if (std.mem.startsWith(u8, path, "/api/games") or
+        std.mem.startsWith(u8, path, "/api/recording") or
+        std.mem.eql(u8, path, "/api/shutdown"))
+    {
         if (!peer_loopback) return jsonError(alloc, .forbidden, "local requests only");
     }
 
@@ -735,6 +740,27 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
         const body = supervisor.stopRecordingJson(sup, alloc) catch |e| return supervisorError(alloc, e, "invalid stop request");
         return .{ .status = .ok, .content_type = "application/json", .body = body };
     }
+    if (std.mem.eql(u8, path, "/api/recording/start")) {
+        if (method != .POST) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+        const sup = hub.supervisor orelse return supervisorUnavailable(alloc);
+        const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+        const resp_body = supervisor.startRecordingJson(sup, alloc, body) catch |e| return supervisorError(alloc, e, "invalid recording start request");
+        return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+    }
+
+    // POST /api/shutdown — graceful hub shutdown (body may be empty or a JSON object).
+    if (std.mem.eql(u8, path, "/api/shutdown")) {
+        if (method != .POST) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+        const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        if (trimmed.len > 0) {
+            _ = parseJsonObject(alloc, trimmed) catch return jsonError(alloc, .bad_request, "invalid JSON object");
+        }
+        if (hub.shutdown) |flag| flag.store(true, .seq_cst);
+        return .{ .status = .ok, .content_type = "application/json", .body = "{\"shuttingDown\":true}\n" };
+    }
 
     if (std.mem.startsWith(u8, path, "/api/runs/")) {
         const rest = path["/api/runs/".len..];
@@ -861,8 +887,30 @@ pub fn printUsage() void {
     , .{});
 }
 
+fn waitListenerReady(sock: std.posix.socket_t, timeout_ms: i32) bool {
+    const ws = std.os.windows.ws2_32;
+    var pfd = [1]ws.WSAPOLLFD{.{ .fd = sock, .events = ws.POLL.RDNORM, .revents = 0 }};
+    const rc = ws.WSAPoll(&pfd, 1, timeout_ms);
+    if (rc == ws.SOCKET_ERROR) {
+        win.sleepMs(25);
+        return false;
+    }
+    return rc > 0;
+}
+
+const SupervisorShutdown = struct {
+    sup: ?*supervisor.Supervisor,
+    done: std.atomic.Value(bool),
+};
+
+fn runSupervisorShutdown(ctx: *SupervisorShutdown) void {
+    if (ctx.sup) |s| supervisor.shutdownGraceful(s, 10_000);
+    ctx.done.store(true, .seq_cst);
+}
+
 pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
     win.initQpc();
+    win.installCtrlHandler();
     var addr: []const u8 = "127.0.0.1:8787";
     var data_dir: []const u8 = "";
     var i: usize = 0;
@@ -934,8 +982,33 @@ pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
     } else {
         logInfo("auto-tracked games unavailable: out of memory", .{});
     }
-    const hub = Hub{ .runs_dir = runs_dir, .supervisor = sup };
+    const shutdown_flag: ?*std.atomic.Value(bool) = blk: {
+        const p = alloc.create(std.atomic.Value(bool)) catch break :blk null;
+        p.* = std.atomic.Value(bool).init(false);
+        break :blk p;
+    };
+    const hub = Hub{ .runs_dir = runs_dir, .supervisor = sup, .shutdown = shutdown_flag };
+
+    var shutting_down = false;
+    var inline_shutdown = false;
+    var shutdown_run = SupervisorShutdown{ .sup = sup, .done = std.atomic.Value(bool).init(false) };
+    var shutdown_thread: ?std.Thread = null;
     while (true) {
+        const flag_requested = if (shutdown_flag) |f| f.load(.seq_cst) else false;
+        if (!shutting_down and (flag_requested or win.stopRequested())) {
+            shutting_down = true;
+            logInfo("shutdown requested: stopping active recording and waiting for recorder to finalize", .{});
+            if (sup != null) {
+                shutdown_thread = std.Thread.spawn(.{}, runSupervisorShutdown, .{&shutdown_run}) catch blk: {
+                    inline_shutdown = true;
+                    break :blk null;
+                };
+            }
+        }
+        if (shutting_down) {
+            if (shutdown_thread == null or shutdown_run.done.load(.seq_cst)) break;
+        }
+        if (!waitListenerReady(listener.stream.handle, 250)) continue;
         const conn = listener.accept() catch {
             win.sleepMs(5);
             continue;
@@ -946,6 +1019,16 @@ pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
         };
         t.detach();
     }
+
+    if (shutting_down) {
+        if (shutdown_thread) |t| {
+            t.join();
+        } else if (inline_shutdown) {
+            if (sup) |s| supervisor.shutdownGraceful(s, 10_000);
+        }
+        logInfo("shutdown complete", .{});
+    }
+    return 0;
 }
 
 pub fn importAmdCmd(alloc: std.mem.Allocator, args: []const []const u8) u8 {
