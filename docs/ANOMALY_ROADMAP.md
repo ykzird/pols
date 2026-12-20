@@ -30,15 +30,45 @@ against a repeatable benchmark.
   template; client-side dashboard anomaly summaries, sortable anomaly/rate columns, anomaly
   filter chips and historical peer-baseline comparison; `tools/anomaly-check.mjs`
   `--events`/`--sensitivity` detailed JSON export (PR #8).
+- Validation hardening: short moving-average smoothing for noisy/bimodal FPS signals (balanced
+  FPS-drop injection recall 8/12 → 12/12); Strict fragmentation/ordering fixed (strict events
+  ≤ balanced on every development recording); false-alarm hardening from a real-recording audit
+  (GPU active-regime gating, conservative regime-shift transition suppression, `slow_drift`
+  tail-persistence/plateau rejection, `perf_dip` requiring ≥2 primary GPU metrics, suppression
+  of lone marginal GPU power/usage/clock noise, and minimum-duration rejection of single-frame
+  thermal outliers); normal-gameplay synthetic false-alarm regression suite; harness baseline
+  split into `anomalyEvents` vs data-quality `badSampleEvents`.
 
 ### v1 status notes
 
-- Deterministic framework workstreams 1–5 are implemented. Validation currently has 20 synthetic
-  detector tests + 12 importer/sanitize tests, archive injection recall 95.2% (60/63; FPS-drop
-  66.7%, all other types 100%) and 0 perf violations at `--max-ms 150` (worst ~94 ms on a
-  57k-sample run). Archive baseline event counts include real anomalies and are not a clean
-  false-alarm estimate; measuring false alarms ≤ ~1/hour on normal gameplay/community data
-  remains the open v1 validation item. Optional live detection during recording is deferred.
+- Deterministic framework workstreams 1–5 are implemented. Validation currently has 28 synthetic
+  detector tests + 12 importer/sanitize tests, balanced injection recall 100% (archive 63/63;
+  3-run local development set 18/18; FPS-drop 12/12 combined) and 0 perf violations at
+  `--max-ms 150` (typical worst ~120 ms on a 68k-sample run; occasional host-load noise near
+  the 150 ms limit). Strict thermal injection recall is 9/10 because a single 4 Hz thermal
+  outlier frame is intentionally rejected by the new 500 ms minimum duration; balanced thermal
+  recall remains 10/10.
+- A false-alarm audit on 3 recent local recordings plus 12 unique archive recordings (duplicates
+  collapsed; ~4.3 h total) found structural false-positive mechanisms — low-power/frame-capped
+  usage jitter, VRAM load-in staircases misclassified as slow drift, scene/fps state-transition
+  frames, near-threshold single-metric power noise amplified by normal voltage toggling, and a
+  physically impossible single-frame temperature outlier. Hardening reduced balanced events on
+  those development recordings by ~30% (unique-run total 433 → 302; harness raw total including
+  duplicate archive copies 459 → 322) while raising balanced injection recall to 100%. These
+  recordings still contain real anomalies (including poor-performing gameplay), sensor glitches
+  (`bad_sample`) and state transitions, so their baseline rate (~70 events/h unique, ~50/h
+  anomaly-only on the new runs) is **not** a clean false-alarm estimate.
+- Remaining open v1 exit criterion: measure false alarms on **clean normal gameplay/community
+  data** (target ≤ ~1/hour at balanced sensitivity). Protocol: ≥10 h of unique normal sessions
+  (≥20 sessions × 30 min across ≥2 games and multiple GPU/driver combinations), recorded with
+  menus/loading/scene changes kept in, deduplicated by content hash, split from the tuning set by
+  game/GPU, and reported as anomaly events/h and episodes/h with `bad_sample` data-quality flags
+  separate (95% CI upper bound ≤ ~1/h; rule of three: 0 events in ≥3 h gives ~1/h, ≥10 h gives
+  ~0.3/h). Note that GPU telemetry cadence (1 Hz held frames vs 4 Hz early archive runs) changes
+  raw event duration/rate comparisons; normalize/report per cadence or align detection blocks to
+  telemetry-frame boundaries in future work. Archive metadata repeats one Adrenalin capture three
+  times; deduplicate before corpus statistics. Optional live detection during recording is
+  deferred.
 
 ### v1 workstreams
 

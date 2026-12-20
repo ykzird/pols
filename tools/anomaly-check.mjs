@@ -351,6 +351,228 @@ test('jittery 45% FPS drop is detected despite brief recoveries', () => {
   assert(hit, 'expected fps_drop event, got: ' + res.events.map(e => e.type).join(','));
 });
 
+function bimodalFpsSeries() {
+  const drop = (t) => t >= 12000 && t < 13500;
+  return makeSeries(800, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => {
+      // Strongly bimodal poll-rate FPS: high/low modes alternate with slight jitter.
+      const base = i % 2 === 0 ? 64 + (i % 3) : 85 - (i % 4);
+      return drop(t) ? base * 0.55 : base;
+    }]
+  ]);
+}
+
+test('bimodal noisy 45% FPS drop is detected as fps_drop', () => {
+  const { T, S, cols, run } = bimodalFpsSeries();
+  const res = detect(T, S, cols, run);
+  const hits = res.events.filter(ev => ev.type === 'fps_drop' &&
+    ev.end >= 12000 - 500 && ev.start <= 13500 + 500 &&
+    (ev.metrics || []).some(m => m.key === 'fps'));
+  assert(hits.length === 1, 'expected 1 fps_drop on bimodal 45% drop, got ' + res.events.length +
+    ' events: ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('strict preset does not fragment a sustained noisy FPS drop', () => {
+  const { T, S, cols, run } = bimodalFpsSeries();
+  const bal = detectWithOpts(T, S, cols, run, { sensitivity: 'balanced' });
+  const strict = detectWithOpts(T, S, cols, run, { sensitivity: 'strict' });
+  const inDrop = ev => ev.end >= 12000 - 500 && ev.start <= 13500 + 500;
+  const balFps = bal.events.filter(ev => ev.type === 'fps_drop' && inDrop(ev));
+  const strictFps = strict.events.filter(ev => ev.type === 'fps_drop' && inDrop(ev));
+  assert(balFps.length === 1, 'balanced expected 1 fps_drop, got ' + balFps.length);
+  assert(strictFps.length <= 1, 'strict fragmented the noisy drop into ' + strictFps.length + ' fps_drop events');
+  assert(strict.events.length <= bal.events.length, 'strict produced more events than balanced (' +
+    strict.events.length + ' > ' + bal.events.length + ')');
+});
+
+test('normal gameplay patterns (noisy load, pauses, ramps, fan curves, low power, sparse 1 Hz) produce no events', () => {
+  const jit = (t, k, amp) => amp * (Math.sin(t * 1.7 + k * 2.3) * 0.6 + Math.sin(t * 4.3 + k * 1.1) * 0.4);
+  const gaming = (t) => t < 180 || (t >= 210 && t < 390) || t >= 420;
+  const scenarios = [
+    // steady noisy gaming with bimodal FPS and slow thermal soak + fan ramp
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 93 + jit(t, 1, 5)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 245 + jit(t, 2, 10)],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => 2330 + jit(t, 3, 35)],
+      ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => 1120 + jit(t, 4, 12)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 62 + 10 * (1 - Math.exp(-t / 120)) + jit(t, 5, 0.4)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 72 + 14 * (1 - Math.exp(-t / 120)) + jit(t, 6, 0.5)],
+      ['gpu_fan', 'GPU fan', 'RPM', 0, (i, t) => 900 + 900 * (1 - Math.exp(-t / 120)) + jit(t, 7, 15)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 9600 + Math.sin(t * 0.05) * 120 + jit(t, 8, 15)],
+      ['cpu_usage', 'CPU utilization', '%', 1, (i, t) => 38 + jit(t, 9, 7)],
+      ['ram_pct', 'RAM usage', '%', 1, (i, t) => 64 + jit(t, 10, 0.3)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 5 === 0 ? 82 : 68) + jit(i * 0.05, 11, 2)]
+    ]],
+    // gaming with 30 s menu/loading pauses (transitions must be gated out, not flagged)
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => gaming(t) ? 92 + jit(t, 1, 4) : 12 + jit(t, 1, 2)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => gaming(t) ? 244 + jit(t, 2, 8) : 38 + jit(t, 2, 3)],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => gaming(t) ? 2320 + jit(t, 3, 25) : 600 + jit(t, 3, 30)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 70 + jit(t, 4, 0.4)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 82 + jit(t, 5, 0.5)],
+      ['fps', 'FPS', 'FPS', 1, (i, t) => gaming(t) ? 85 + jit(t, 6, 5) : 25 + jit(t, 6, 2)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 9800 + jit(t, 7, 20)]
+    ]],
+    // gradual (4 s) load ramps between scenes
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => {
+        let v = 55;
+        if (t > 150 && t < 154) v += 38 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 93;
+        else if (t >= 300 && t < 304) v = 93 - 33 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 60;
+        else if (t >= 450 && t < 454) v = 60 + 33 * (t - 450) / 4; else if (t >= 454) v = 93;
+        return v + jit(t, 1, 3);
+      }],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => {
+        let v = 150;
+        if (t > 150 && t < 154) v += 95 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 245;
+        else if (t >= 300 && t < 304) v = 245 - 85 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 160;
+        else if (t >= 450 && t < 454) v = 160 + 85 * (t - 450) / 4; else if (t >= 454) v = 245;
+        return v + jit(t, 2, 7);
+      }],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => {
+        let v = 1700;
+        if (t > 150 && t < 154) v += 630 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 2330;
+        else if (t >= 300 && t < 304) v = 2330 - 560 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 1770;
+        else if (t >= 450 && t < 454) v = 1770 + 560 * (t - 450) / 4; else if (t >= 454) v = 2330;
+        return v + jit(t, 3, 25);
+      }],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 64 + 7 * (1 - Math.exp(-t / 180)) + jit(t, 4, 0.3)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 75 + 9 * (1 - Math.exp(-t / 180)) + jit(t, 5, 0.4)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 5 === 0 ? 82 : 68) + jit(i * 0.05, 6, 2)]
+    ]],
+    // zero-RPM idle that warms into gaming (normal fan curve)
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => t < 120 ? 8 + jit(t, 1, 1.5) : (t < 124 ? 8 + 84 * (t - 120) / 4 : 92 + jit(t, 1, 3))],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => t < 120 ? 30 + jit(t, 2, 2) : (t < 124 ? 30 + 214 * (t - 120) / 4 : 244 + jit(t, 2, 7))],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 44 + 26 * (1 - Math.exp(-Math.max(0, t - 120) / 90)) + jit(t, 3, 0.25)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 50 + 31 * (1 - Math.exp(-Math.max(0, t - 120) / 90)) + jit(t, 4, 0.3)],
+      ['gpu_fan', 'GPU fan', 'RPM', 0, (i, t) => {
+        if (t < 120) return 0;
+        const x = Math.min(1, (t - 120) / 120);
+        return x > 0.15 ? 950 + 850 * x + jit(t, 5, 12) : 0;
+      }]
+    ]],
+    // low-power GPU (40-60 W) with noisy FPS
+    [600, 100, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 78 + jit(t, 1, 7)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 52 + jit(t, 2, 3)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 58 + jit(t, 3, 0.3)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 66 + jit(t, 4, 0.4)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 4 === 0 ? 62 : 51) + jit(i * 0.1, 5, 1.5)]
+    ]],
+    // sparse Adrenalin 1 Hz log with occasional isolated normal frame-time sample
+    [600, 1000, [
+      ['fps', 'FPS', 'FPS', 1, (i, t) => 140 + jit(t, 1, 4)],
+      ['fps99', '1% low FPS', 'FPS', 1, (i, t) => 105 + jit(t, 2, 3)],
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 96 + jit(t, 3, 2)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 68 + jit(t, 4, 0.3)],
+      ['frametime', 'Frame time', 'ms', 2, (i) => i % 37 === 13 ? 19 : NaN],
+      ['micro_stutter', 'Micro stutter', '%', 1, () => NaN],
+      ['heavy_stutter', 'Heavy stutter', '%', 1, () => NaN]
+    ]],
+    // normal VRAM level streaming swings (fast rises, small slow wobble)
+    [900, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 90 + jit(t, 1, 3)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 240 + jit(t, 2, 7)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 8200 + 300 * Math.sin(t * 0.02) + (t > 200 && t < 260 ? 1400 : 0) + (t > 500 && t < 560 ? 1200 : 0) + jit(t, 3, 20)],
+      ['ram_pct', 'RAM usage', '%', 1, (i, t) => 55 + 2 * Math.sin(t * 0.01) + jit(t, 4, 0.15)]
+    ]]
+  ];
+  for (let si = 0; si < scenarios.length; si++) {
+    const [durS, dt, defs] = scenarios[si];
+    const { T, S, cols, run } = makeSeries(Math.round(durS * 1000 / dt), dt, defs);
+    const res = detectWithOpts(T, S, cols, run, { sensitivity: 'balanced' });
+    assert(res.events.length === 0, 'normal scenario ' + si + ' produced ' + res.events.length +
+      ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+  }
+});
+
+test('low-power capped-FPS state with usage jitter does not emit GPU perf drops', () => {
+  const low = (t) => t >= 20000;
+  const usageDrop = (t) => low(t) && t >= 30000 && (t % 10000) < 1000;
+  const { T, S, cols, run } = makeSeries(1600, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => low(t) ? (usageDrop(t) ? 5 : 80) : 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => low(t) ? 90 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => low(t) ? 650 : 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => low(t) ? 850 : 1130],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => low(t) ? 63 : 150]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'low-power capped-FPS state produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('VRAM staircase load-in with long plateau and unload is not slow_drift', () => {
+  const vram = (i, t) => {
+    if (t < 220000) return 8000 + Math.floor(t / 20000) * 135;
+    if (t < 1100000) return 8000 + Math.floor(219999 / 20000) * 135;
+    if (t < 1110000) return 8000 + Math.floor(219999 / 20000) * 135 - 130 * (t - 1100000) / 1000;
+    return 8200;
+  };
+  const { T, S, cols, run } = makeSeries(1200, 1000, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2300],
+    ['gpu_vram', 'GPU VRAM', 'MB', 0, vram],
+    ['ram_pct', 'RAM usage', '%', 1, 55]
+  ]);
+  const res = detect(T, S, cols, run);
+  const slow = res.events.filter(e => e.type === 'slow_drift');
+  assert(slow.length === 0, 'expected 0 slow_drift on staircase+plateau, got ' + slow.length);
+});
+
+test('mid-transition GPU downclock frame across FPS state change is rejected', () => {
+  const hot = (t) => t >= 10000 && t < 10050;
+  const { T, S, cols, run } = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => hot(t) ? 15 : 92],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => hot(t) ? 80 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => hot(t) ? 600 : 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => hot(t) ? 850 : 1120],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => t < 10000 ? 108 : 240]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'transition frame produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('voltage support does not create perf_dip and lone marginal GPU drops are suppressed', () => {
+  const mk = (powerVal, voltageVal) => makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => t >= 10000 && t < 10500 ? powerVal : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => t >= 10000 && t < 10500 ? voltageVal : 1150],
+    ['fps', 'FPS', 'FPS', 1, 200]
+  ]);
+  const strong = mk(100, 850);
+  const resStrong = detect(strong.T, strong.S, strong.cols, strong.run);
+  const ev = resStrong.events.find(e => e.start >= 9500 && e.start <= 10500);
+  assert(ev, 'expected strong power drop event');
+  assert(ev.type === 'gpu_power_drop', 'expected gpu_power_drop, got ' + ev.type);
+  assert(ev.metrics.some(m => m.key === 'gpu_voltage'), 'expected gpu_voltage support metric');
+  assert(!resStrong.events.some(e => e.type === 'perf_dip'), 'single primary + voltage must not be perf_dip');
+
+  const weak = mk(180, 850);
+  const resWeak = detect(weak.T, weak.S, weak.cols, weak.run);
+  assert(resWeak.events.length === 0, 'expected marginal lone GPU drop suppressed, got ' +
+    resWeak.events.length + ' event(s): ' + resWeak.events.map(e => e.type + '@' + e.start).join(','));
+});
+
+test('single 4 Hz thermal outlier frame is not a thermal_spike', () => {
+  const { T, S, cols, run } = makeSeries(200, 250, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 80],
+    ['gpu_power', 'GPU power', 'W', 0, 200],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2000],
+    ['gpu_temp', 'GPU temp', '°C', 1, (i) => i === 20 ? 70 : 60],
+    ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i) => i === 20 ? 72 : 64]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'single 4 Hz thermal frame produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
 test('timestamp jitter and short NaN holes are handled deterministically', () => {
   const drop = (t) => t >= 9000 && t < 10500;
   const base = makeSeries(400, 50, [
@@ -1198,12 +1420,13 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
     const overlapping = (res.events || []).filter(ev =>
       ev.end >= plan.start - TOLERANCE_MS && ev.start <= plan.end + TOLERANCE_MS);
     const matches = overlapping.filter(ev => relevant(plan, ev));
-    const ev = matches[0] || null;
+    const overlapMs = ev => Math.max(0, Math.min(ev.end, plan.end) - Math.max(ev.start, plan.start));
+    const ev = matches.slice().sort((a, b) => overlapMs(b) - overlapMs(a) || a.start - b.start)[0] || null;
     injections.push({
       type, label, attempted: true, skipped: false,
       start: plan.start, end: plan.end, keys: plan.keys,
       detected: matches.length > 0,
-      latencyMs: ev ? +(ev.start - plan.start).toFixed(1) : null,
+      latencyMs: ev ? +Math.max(0, ev.start - plan.start).toFixed(1) : null,
       matchedType: ev ? ev.type : null,
       matchedKeys: ev ? (ev.metrics || []).map(m => m.key) : [],
       overlappingEvents: overlapping.length,
@@ -1213,6 +1436,8 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
 
   const hours = span > 0 ? span / 3600000 : 0;
   const baseCount = (baseRes.events || []).length;
+  const baseBad = (baseRes.events || []).filter(e => e.type === 'bad_sample').length;
+  const baseAnomaly = baseCount - baseBad;
   return {
     file: fileName,
     source: (header && header.source) || '',
@@ -1220,8 +1445,11 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
     dtMs: dt,
     baseline: {
       events: baseCount,
+      badSampleEvents: baseBad,
+      anomalyEvents: baseAnomaly,
       hours: +hours.toFixed(4),
-      eventsPerHour: hours > 0 ? +(baseCount / hours).toFixed(2) : 0
+      eventsPerHour: hours > 0 ? +(baseCount / hours).toFixed(2) : 0,
+      anomalyEventsPerHour: hours > 0 ? +(baseAnomaly / hours).toFixed(2) : 0
     },
     injections,
     evalMs: +evalMs.toFixed(1)
@@ -1250,9 +1478,10 @@ function summarizeEval(evalFiles) {
       latencies: []
     };
   }
-  let baseEvents = 0, baseHours = 0, evalMs = 0;
+  let baseEvents = 0, baseBad = 0, baseHours = 0, evalMs = 0;
   for (const f of evalFiles) {
     baseEvents += f.baseline.events;
+    baseBad += f.baseline.badSampleEvents || 0;
     baseHours += f.baseline.hours;
     evalMs += f.evalMs || 0;
     for (const inj of f.injections) {
@@ -1286,12 +1515,16 @@ function summarizeEval(evalFiles) {
     { attempted, detected, recall: attempted ? +(detected / attempted).toFixed(4) : null },
     latencyStats(allLatencies)
   );
+  const baseAnomaly = baseEvents - baseBad;
   return {
     files: evalFiles.length,
     baseline: {
       events: baseEvents,
+      badSampleEvents: baseBad,
+      anomalyEvents: baseAnomaly,
       hours: +baseHours.toFixed(4),
-      eventsPerHour: baseHours > 0 ? +(baseEvents / baseHours).toFixed(2) : 0
+      eventsPerHour: baseHours > 0 ? +(baseEvents / baseHours).toFixed(2) : 0,
+      anomalyEventsPerHour: baseHours > 0 ? +(baseAnomaly / baseHours).toFixed(2) : 0
     },
     byType,
     overall,
@@ -1303,7 +1536,9 @@ function summarizeEval(evalFiles) {
 function printEvalSummary(ev) {
   const b = ev.baseline;
   console.log('eval: synthetic anomaly injection (in-memory copies; baseline unmodified = ' +
-    b.events + ' events / ' + b.hours.toFixed(2) + ' h = ' + b.eventsPerHour.toFixed(1) + ' events/h, may include real anomalies)');
+    b.events + ' events (' + b.anomalyEvents + ' anomaly + ' + b.badSampleEvents + ' data-quality bad_sample) / ' +
+    b.hours.toFixed(2) + ' h = ' + b.eventsPerHour.toFixed(1) + ' events/h, anomaly-only ' +
+    b.anomalyEventsPerHour.toFixed(1) + ' events/h, may include real anomalies)');
   for (const type of INJECTION_ORDER) {
     const t = ev.byType[type];
     const recall = t.attempted ? (100 * t.detected / t.attempted).toFixed(1) + '%' : 'n/a';
