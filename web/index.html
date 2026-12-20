@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=">
 <title>Pols Hub</title>
 <style>
 :root{--bg:#080a0f;--panel:#10141d;--panel2:#151a25;--line:#232a38;--text:#e8edf7;--muted:#8290a8;--accent:#ff5c4d;--chip:#1a2130}
@@ -18,7 +19,7 @@ header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:
 .brand h1{font-size:18px;margin:0;font-weight:650;white-space:nowrap}
 .brand small{display:block;color:var(--muted);font-weight:400;font-size:11px;white-space:nowrap}
 header .sp{flex:1}
-main{max-width:1240px;margin:0 auto;padding:18px 24px 64px}
+main{max-width:1424px;margin:0 auto;padding:18px 24px 64px}
 
 /* quiet ingest actions: almost invisible at rest, prominent on hover/focus/dragover */
 .ingestbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 22px}
@@ -49,13 +50,18 @@ button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2p
 .fchip[aria-pressed="true"]{color:#fff;background:var(--chip);border-color:#2f3b51}
 .fchip .n{font-size:10.5px;color:#7c8aa2;font-variant-numeric:tabular-nums}
 .fchip[aria-pressed="true"] .n{color:#b3c0d6}
+.toolbar-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.anfilters{padding-left:9px;border-left:1px solid var(--line)}
+.anfilters .fchip[data-anomaly-filter="high"][aria-pressed="true"]{border-color:rgba(255,92,77,.4);background:rgba(255,92,77,.08)}
+.anstatus{margin-left:7px;font-size:10.5px;letter-spacing:.2px;text-transform:none;color:#7c8aa2;font-weight:500;white-space:nowrap}
+[hidden]{display:none!important}
 
 /* proper table */
 .tablewrap{overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
-.runs-table{width:100%;border-collapse:collapse;min-width:950px;font-size:12.5px}
-.runs-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600;text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:transparent}
+.runs-table{width:100%;border-collapse:collapse;min-width:1180px;font-size:12.5px}
+.runs-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap;background:transparent}
 .runs-table th.num{text-align:right}
-.runs-table td{padding:11px 10px;border-bottom:1px solid rgba(35,42,56,.62);color:#d7e0ef;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
+.runs-table td{padding:11px 8px;border-bottom:1px solid rgba(35,42,56,.62);color:#d7e0ef;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
 .runs-table tbody tr:last-child td{border-bottom:0}
 .runs-table tbody tr{cursor:pointer;transition:background .12s ease}
 .runs-table tbody tr:hover{background:rgba(255,255,255,.032)}
@@ -84,8 +90,20 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
 .badge.ext{border-color:rgba(167,139,250,.42);color:#d7c8ff;background:rgba(167,139,250,.09)}
 .badge.np{border-color:rgba(255,92,77,.45);color:#ffb0a6;background:rgba(255,92,77,.10)}
 
+.runs-table .ancell{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px}
+.runs-table .an-ep{font-size:11px;color:#7f8da5}
+.runs-table .an-high{font-size:10px;font-weight:500;padding:1px 6px;border-radius:999px;border:1px solid rgba(255,92,77,.42);background:rgba(255,92,77,.09);color:#ffb0a6;line-height:1.4}
+.runs-table .an-pending{font-size:11.5px;color:#7c8aa2}
+.runs-table .an-err{font-size:11.5px;color:#fb7185}
+.runs-table .an-rate b{color:#fff;font-weight:650}
+.runs-table .an-cmp{display:block;margin-top:2px;font-size:10.5px;color:#8290a8}
+.runs-table .an-cmp.above{color:#ffb0a6}
+.runs-table .an-cmp.below{color:#8fd3c2}
+.runs-table .an-cmp.typical{color:#93a0b8}
+.runs-table .an-cmp.none{color:#63718a}
+
 .empty{color:var(--muted);font-size:13px;padding:34px 16px;text-align:center}
-@media(max-width:640px){main{padding:14px 14px 48px}header{padding:12px 14px}}
+@media(max-width:640px){main{padding:14px 14px 48px}header{padding:12px 14px}.anfilters{border-left:0;padding-left:0}}
 </style>
 </head>
 <body>
@@ -111,8 +129,11 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
   </div>
 
   <div class="runstoolbar">
-    <h2>Runs <span class="count" id="runCount"></span></h2>
-    <div class="filters" id="tagFilters" role="group" aria-label="Filter runs by tag"></div>
+    <h2>Runs <span class="count" id="runCount"></span><span class="anstatus" id="anStatus" role="status" aria-live="polite" hidden></span></h2>
+    <div class="toolbar-right">
+      <div class="filters" id="tagFilters" role="group" aria-label="Filter runs by tag"></div>
+      <div class="filters anfilters" id="anomalyFilters" role="group" aria-label="Filter runs by anomalies"></div>
+    </div>
   </div>
   <div class="tablewrap" id="tableWrap">
     <table class="runs-table" id="runsTable">
@@ -128,6 +149,8 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
           <th data-col="gpuTempMax" class="num" aria-sort="none"><button class="sortbtn" data-sort="gpuTempMax">Temp max <span class="arrow">↕</span></button></th>
           <th data-col="gpuPowerAvg" class="num" aria-sort="none"><button class="sortbtn" data-sort="gpuPowerAvg">Power avg <span class="arrow">↕</span></button></th>
           <th data-col="gpuVramMax" class="num" aria-sort="none"><button class="sortbtn" data-sort="gpuVramMax">VRAM max <span class="arrow">↕</span></button></th>
+          <th data-col="anomalyEvents" class="num" aria-sort="none"><button class="sortbtn" data-sort="anomalyEvents" title="Detected anomalies at balanced sensitivity">Anomalies <span class="arrow">↕</span></button></th>
+          <th data-col="anomalyRate" class="num" aria-sort="none"><button class="sortbtn" data-sort="anomalyRate" title="Anomaly events per hour compared with historical peer runs">Anomaly rate <span class="arrow">↕</span></button></th>
           <th><span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Actions</span></th>
         </tr>
       </thead>
@@ -137,6 +160,7 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
   <div class="empty" id="empty" hidden>No runs yet. Drop a .pols log above, or import the latest Adrenalin log.</div>
 </main>
 <div class="toast" id="toast"></div>
+<script src="/anomaly-core.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3800); };
@@ -159,8 +183,231 @@ const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '
 
 let allRuns = [];
 let activeTag = 'all';
+let activeAnomalyFilter = 'all';
 let sortKey = 'startedAt';
 let sortDir = 'desc';
+
+// ---------- anomaly summaries (shared detector served by /anomaly-core.js) ----------
+const ANOMALY_SENSITIVITY = 'balanced';
+const ANOMALY_CONCURRENCY = 2;
+const anomalyCache = new Map(); // run identity key -> { status:'ready', ...summary } | { status:'error', error }
+const anomalyQueue = [];
+const anomalyQueued = new Set();
+let anomalyActive = 0;
+const runKey = r => [r.id, r.sampleCount == null ? '' : r.sampleCount, r.durationMs == null ? '' : r.durationMs].join('|');
+const attr = s => escapeHtml(s).replace(/\n/g, '&#10;');
+const fmtRateVal = h => has(h) ? Math.max(0, +h).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '0.0';
+const fmtRate = h => fmtRateVal(h) + '/h';
+const fmtRatio = x => !has(x) ? '—' : (x >= 10 ? String(Math.round(x)) : (Math.round(x * 10) / 10).toFixed(1));
+
+function medianOf(nums) {
+  if (!nums || !nums.length) return null;
+  const a = nums.slice().sort((x, y) => x - y);
+  const m = a.length >> 1;
+  return (a.length & 1) ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function parsePolsBuffer(buf) {
+  if (!(buf instanceof ArrayBuffer)) throw new Error('invalid recording buffer');
+  const len = buf.byteLength;
+  if (len < 20) throw new Error('file too short');
+  const bytes = new Uint8Array(buf);
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (magic !== 'POLS' && magic !== 'NPF1') throw new Error('not a Pols recording');
+  const dv = new DataView(buf);
+  const hlen = dv.getUint32(8, true);
+  const n = dv.getUint32(12, true);
+  const nc = dv.getUint16(16, true);
+  if (hlen === 0 || 20 + hlen > len) throw new Error('corrupt header length');
+  if (n > 50000000) throw new Error('sample count too large');
+  const rec = 4 + nc * 4;
+  const off = 20 + hlen;
+  if (off + n * rec > len) throw new Error('truncated recording');
+  let header;
+  try {
+    header = JSON.parse(new TextDecoder('utf-8').decode(bytes.subarray(20, 20 + hlen)));
+  } catch (e) {
+    throw new Error('corrupt header JSON');
+  }
+  if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('corrupt header');
+  const rawCols = Array.isArray(header.columns) ? header.columns : [];
+  const cols = rawCols.map((c, i) => (c && typeof c === 'object' && typeof c.key === 'string') ? c : { key: '__col' + i, label: '' });
+  const T = new Float64Array(n);
+  const S = cols.map(() => new Float64Array(n));
+  for (let i = 0; i < n; i++) {
+    const p = off + i * rec;
+    T[i] = dv.getUint32(p, true);
+    for (let c = 0; c < cols.length; c++) {
+      S[c][i] = c < nc ? dv.getFloat32(p + 4 + c * 4, true) : NaN;
+    }
+  }
+  return { T, S, cols, header, n };
+}
+
+function summarizeAnomalies(parsed, core) {
+  const { T, S, cols, header, n } = parsed;
+  const res = core.detectAnomalies(T, S, cols, header, { sensitivity: ANOMALY_SENSITIVITY });
+  const events = Array.isArray(res && res.events) ? res.events : [];
+  core.anScoreEvents(events);
+  const episodes = core.anBuildEpisodes(events, T);
+  let high = 0, med = 0, low = 0, peakImpact = 0;
+  const typeMap = new Map();
+  for (const ev of events) {
+    if (ev.severity === 'high') high++;
+    else if (ev.severity === 'med') med++;
+    else if (ev.severity === 'low') low++;
+    const t = typeMap.get(ev.type) || { type: ev.type, title: ev.title || ev.type, count: 0 };
+    t.count++;
+    typeMap.set(ev.type, t);
+    if (has(ev.impact) && ev.impact > peakImpact) peakImpact = ev.impact;
+  }
+  const types = Array.from(typeMap.values()).sort((a, b) => b.count - a.count || String(a.type).localeCompare(String(b.type)));
+  for (const ep of episodes) if (has(ep.impact) && ep.impact > peakImpact) peakImpact = ep.impact;
+  const span = T.length > 1 ? Math.max(0, T[T.length - 1] - T[0]) : 0;
+  const hdrDur = has(header.durationMs) && +header.durationMs > 0 ? +header.durationMs : 0;
+  const durationMs = hdrDur > 0 ? hdrDur : span;
+  const effectiveMs = durationMs > 0 ? Math.max(1000, durationMs) : 0;
+  const eventsPerHour = effectiveMs > 0 ? events.length / (effectiveMs / 3600000) : 0;
+  return {
+    status: 'ready', events: events.length, episodes: episodes.length,
+    high, med, low, eventsPerHour, peakImpact, types, durationMs, sampleCount: n
+  };
+}
+
+async function analyzeRun(run) {
+  try {
+    const core = window.PolsAnomaly;
+    if (!core || typeof core.detectAnomalies !== 'function' || typeof core.anScoreEvents !== 'function' || typeof core.anBuildEpisodes !== 'function') {
+      throw new Error('anomaly detector unavailable');
+    }
+    const resp = await fetch('/api/runs/' + encodeURIComponent(run.id) + '/pols', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('download failed (' + resp.status + ')');
+    const buf = await resp.arrayBuffer();
+    return summarizeAnomalies(parsePolsBuffer(buf), core);
+  } catch (e) {
+    return { status: 'error', error: e && e.message ? e.message : String(e) };
+  }
+}
+
+function pumpAnomalies() {
+  while (anomalyActive < ANOMALY_CONCURRENCY && anomalyQueue.length) {
+    const job = anomalyQueue.shift();
+    if (!anomalyQueued.has(job.key)) continue;
+    anomalyActive++;
+    analyzeRun(job.run).then(entry => {
+      anomalyActive--;
+      anomalyQueued.delete(job.key);
+      if (allRuns.some(r => runKey(r) === job.key)) {
+        anomalyCache.set(job.key, entry);
+        renderAll();
+      }
+      pumpAnomalies();
+      updateAnomalyStatus();
+    }).catch(e => {
+      // analyzeRun handles its own errors; this is a last-resort guard.
+      anomalyActive--;
+      anomalyQueued.delete(job.key);
+      if (allRuns.some(r => runKey(r) === job.key)) {
+        anomalyCache.set(job.key, { status: 'error', error: e && e.message ? e.message : String(e) });
+        renderAll();
+      }
+      pumpAnomalies();
+      updateAnomalyStatus();
+    });
+  }
+  updateAnomalyStatus();
+}
+
+function scheduleAnalyses() {
+  const present = new Set();
+  allRuns.forEach(r => {
+    const key = runKey(r);
+    present.add(key);
+    if (!anomalyCache.has(key) && !anomalyQueued.has(key)) {
+      anomalyQueued.add(key);
+      anomalyQueue.push({ key, run: r });
+    }
+  });
+  for (let i = anomalyQueue.length - 1; i >= 0; i--) {
+    if (!present.has(anomalyQueue[i].key)) {
+      anomalyQueued.delete(anomalyQueue[i].key);
+      anomalyQueue.splice(i, 1);
+    }
+  }
+  pumpAnomalies();
+}
+
+function getAnomalyEntry(r) { return anomalyCache.get(runKey(r)) || null; }
+
+function updateAnomalyStatus() {
+  const el = $('anStatus');
+  if (!el) return;
+  const total = allRuns.length;
+  if (!total) { el.hidden = true; el.textContent = ''; return; }
+  let analyzed = 0, failed = 0;
+  allRuns.forEach(r => {
+    const a = getAnomalyEntry(r);
+    if (!a) return;
+    if (a.status === 'ready') analyzed++;
+    else if (a.status === 'error') failed++;
+  });
+  const done = analyzed + failed;
+  el.hidden = false;
+  if (done < total) el.textContent = 'Analyzing ' + done + '/' + total + ' runs…';
+  else el.textContent = analyzed + ' runs analyzed' + (failed ? ' · ' + failed + ' failed' : '');
+}
+
+function computeComparison(r, a) {
+  const myGroup = srcInfo(r).key;
+  const others = [];
+  allRuns.forEach(p => {
+    if (p === r || p.id === r.id) return;
+    const pa = getAnomalyEntry(p);
+    if (pa && pa.status === 'ready') others.push({ r: p, a: pa });
+  });
+  const same = others.filter(x => srcInfo(x.r).key === myGroup);
+  let peers = null, grouping = null;
+  if (same.length >= 2) { peers = same; grouping = 'same'; }
+  else if (others.length >= 1) { peers = others; grouping = 'all'; }
+  if (!peers) {
+    return {
+      label: 'no baseline', cls: 'none',
+      tooltip: 'No peer baseline yet: need at least one other analyzed run.',
+      peers: 0, grouping: null, median: null, ratio: null
+    };
+  }
+  const median = medianOf(peers.map(x => x.a.eventsPerHour));
+  const cur = a.eventsPerHour;
+  let label, cls, ratio = null;
+  if (!(median > 0)) {
+    if (cur > 0) { label = 'above typical'; cls = 'above'; }
+    else { label = '≈ typical'; cls = 'typical'; }
+  } else {
+    ratio = cur / median;
+    if (ratio >= 1.15) { label = fmtRatio(ratio) + '× typical'; cls = 'above'; }
+    else if (ratio <= 0.85) { label = 'below typical'; cls = 'below'; }
+    else { label = '≈ typical'; cls = 'typical'; }
+  }
+  const grp = grouping === 'same' ? 'same source' : 'all runs';
+  let tip = 'Peer baseline: ' + peers.length + ' peer' + (peers.length === 1 ? '' : 's') + ' (' + grp + ')';
+  tip += ' · median ' + fmtRateVal(median) + ' events/h';
+  tip += ' · this run ' + fmtRateVal(cur) + ' events/h';
+  if (ratio !== null) tip += ' (' + fmtRatio(ratio) + '× median)';
+  return { label, cls, tooltip: tip, peers: peers.length, grouping, median, ratio };
+}
+
+function invalidateAnomaliesForRun(r) {
+  const prefix = String(r.id) + '|';
+  for (const k of Array.from(anomalyCache.keys())) {
+    if (k === runKey(r) || k.startsWith(prefix)) anomalyCache.delete(k);
+  }
+  for (let i = anomalyQueue.length - 1; i >= 0; i--) {
+    if (anomalyQueue[i].run.id === r.id) {
+      anomalyQueued.delete(anomalyQueue[i].key);
+      anomalyQueue.splice(i, 1);
+    }
+  }
+}
 
 function valFor(r, key) {
   const s = r.summary || {};
@@ -169,6 +416,8 @@ function valFor(r, key) {
     case 'startedAt': { const t = Date.parse(r.startedAt || ''); return isNaN(t) ? null : t; }
     case 'durationMs': return has(r.durationMs) ? +r.durationMs : null;
     case 'sampleCount': return has(r.sampleCount) ? +r.sampleCount : null;
+    case 'anomalyEvents': { const a = getAnomalyEntry(r); return a && a.status === 'ready' ? a.events : null; }
+    case 'anomalyRate': { const a = getAnomalyEntry(r); return a && a.status === 'ready' && has(a.eventsPerHour) ? a.eventsPerHour : null; }
     default: return has(s[key]) ? +s[key] : null;
   }
 }
@@ -206,6 +455,76 @@ function renderFilters() {
   });
 }
 
+function renderAnomalyFilters() {
+  const box = $('anomalyFilters'); if (!box) return;
+  box.innerHTML = '';
+  const counts = { all: allRuns.length, flagged: 0, high: 0, clean: 0 };
+  allRuns.forEach(r => {
+    const a = getAnomalyEntry(r);
+    if (!a || a.status !== 'ready') return;
+    if (a.events > 0) counts.flagged++;
+    if (a.high > 0) counts.high++;
+    if (a.events === 0) counts.clean++;
+  });
+  const defs = [
+    { key: 'all', label: 'All', title: 'Show all runs' },
+    { key: 'flagged', label: 'Flagged', title: 'Runs with at least one detected anomaly' },
+    { key: 'high', label: 'High severity', title: 'Runs with at least one high-severity anomaly' },
+    { key: 'clean', label: 'Clean', title: 'Runs with zero detected anomalies' }
+  ];
+  defs.forEach(d => {
+    const b = document.createElement('button');
+    b.className = 'fchip'; b.type = 'button';
+    b.dataset.anomalyFilter = d.key;
+    b.title = d.title;
+    b.setAttribute('aria-pressed', activeAnomalyFilter === d.key ? 'true' : 'false');
+    b.innerHTML = escapeHtml(d.label) + ` <span class="n">${counts[d.key]}</span>`;
+    b.addEventListener('click', () => { activeAnomalyFilter = d.key; renderAll(); });
+    box.appendChild(b);
+  });
+}
+
+function matchesAnomalyFilter(r) {
+  if (activeAnomalyFilter === 'all') return true;
+  const a = getAnomalyEntry(r);
+  if (!a || a.status !== 'ready') return false;
+  if (activeAnomalyFilter === 'flagged') return a.events > 0;
+  if (activeAnomalyFilter === 'high') return a.high > 0;
+  if (activeAnomalyFilter === 'clean') return a.events === 0;
+  return true;
+}
+
+function anomalyEventsCell(r) {
+  const a = getAnomalyEntry(r);
+  if (!a) return { html: '<span class="an-pending">Analyzing…</span>', title: 'Anomaly analysis pending' };
+  if (a.status === 'error') return { html: '<span class="an-err">Failed</span>', title: 'Anomaly analysis failed: ' + (a.error || 'unknown error') };
+  const lines = [
+    a.events + ' event' + (a.events === 1 ? '' : 's') + ' in ' + a.episodes + ' episode' + (a.episodes === 1 ? '' : 's'),
+    'Severity: ' + a.high + ' high · ' + a.med + ' medium · ' + a.low + ' low',
+    'Peak impact: ' + Math.round(a.peakImpact) + '/100'
+  ];
+  if (a.types.length) {
+    const shown = a.types.slice(0, 3).map(t => (t.title || t.type) + ' ' + t.count).join(' · ');
+    lines.push('Top types: ' + shown + (a.types.length > 3 ? ' · +' + (a.types.length - 3) + ' more' : ''));
+  }
+  lines.push('Rate: ' + fmtRate(a.eventsPerHour));
+  const title = lines.join('\n');
+  const html = '<span class="ancell"><b>' + a.events + '</b><span class="an-ep">· ' + a.episodes + ' ep</span>' +
+    (a.high > 0 ? '<span class="an-high">' + a.high + ' high</span>' : '') + '</span>';
+  return { html, title };
+}
+
+function anomalyRateCell(r) {
+  const a = getAnomalyEntry(r);
+  if (!a) return { html: '<span class="an-pending">Analyzing…</span>', title: 'Anomaly analysis pending' };
+  if (a.status === 'error') return { html: '<span class="an-err">Failed</span>', title: 'Anomaly analysis failed: ' + (a.error || 'unknown error') };
+  const cmp = computeComparison(r, a);
+  const title = cmp.tooltip + '\nRate: ' + fmtRate(a.eventsPerHour);
+  const html = '<div class="an-rate"><b>' + escapeHtml(fmtRate(a.eventsPerHour)) + '</b></div>' +
+    '<span class="an-cmp ' + cmp.cls + '" title="' + attr(cmp.tooltip) + '">' + escapeHtml(cmp.label) + '</span>';
+  return { html, title };
+}
+
 function updateSortHeaders() {
   document.querySelectorAll('#runsTable thead th[data-col]').forEach(th => {
     const col = th.dataset.col, btn = th.querySelector('.sortbtn'), arrow = th.querySelector('.arrow');
@@ -223,7 +542,11 @@ function updateSortHeaders() {
 async function deleteRun(r) {
   if (!confirm('Delete run ' + r.id + '?')) return;
   const resp = await fetch('/api/runs/' + encodeURIComponent(r.id), { method: 'DELETE' });
-  if (resp.ok) { toast('Deleted ' + r.id); load(); } else toast('Delete failed');
+  if (resp.ok) {
+    invalidateAnomaliesForRun(r);
+    toast('Deleted ' + r.id);
+    load();
+  } else toast('Delete failed');
 }
 
 function buildRow(r) {
@@ -232,6 +555,7 @@ function buildRow(r) {
   tr.tabIndex = 0; tr.setAttribute('role', 'link');
   tr.setAttribute('aria-label', 'Open run ' + (r.label || r.id));
   const when = fmtWhen(r.startedAt);
+  const anEv = anomalyEventsCell(r), anRate = anomalyRateCell(r);
   tr.innerHTML = `
     <td>
       <div class="runname"><span class="name">${escapeHtml(r.label || r.id)}</span><button type="button" class="badge ${src.cls}" data-tag="${src.key}" title="Filter by ${src.txt}">${src.txt}</button></div>
@@ -246,6 +570,8 @@ function buildRow(r) {
     <td class="num">${metric(s, 'gpuTempMax', 0, '°C')}</td>
     <td class="num">${metric(s, 'gpuPowerAvg', 0, ' W')}</td>
     <td class="num">${metric(s, 'gpuVramMax', 0, ' MB')}</td>
+    <td class="num anomaly-cell" data-col="anomalyEvents" title="${attr(anEv.title)}">${anEv.html}</td>
+    <td class="num anomaly-cell" data-col="anomalyRate" title="${attr(anRate.title)}">${anRate.html}</td>
     <td class="num"><button type="button" class="del" data-id="${escapeHtml(r.id)}" title="Delete run">Delete</button></td>`;
   const go = () => { location.href = r.url; };
   tr.addEventListener('click', e => { if (e.target.closest('.del') || e.target.closest('button.badge')) return; go(); });
@@ -257,15 +583,17 @@ function buildRow(r) {
 
 function renderAll() {
   renderFilters();
+  renderAnomalyFilters();
   updateSortHeaders();
+  updateAnomalyStatus();
   const body = $('runsBody'); body.innerHTML = '';
-  const filtered = allRuns.filter(r => activeTag === 'all' || srcInfo(r).key === activeTag);
+  const filtered = allRuns.filter(r => (activeTag === 'all' || srcInfo(r).key === activeTag) && matchesAnomalyFilter(r));
   const rows = sortRuns(filtered);
   $('runCount').textContent = rows.length === allRuns.length ? String(allRuns.length) : rows.length + ' / ' + allRuns.length;
   $('empty').hidden = rows.length > 0;
   $('tableWrap').style.display = rows.length ? '' : 'none';
   if (!rows.length) {
-    $('empty').textContent = allRuns.length ? 'No runs match this tag.' : 'No runs yet. Drop a .pols log above, or import the latest Adrenalin log.';
+    $('empty').textContent = allRuns.length ? 'No runs match the selected filters.' : 'No runs yet. Drop a .pols log above, or import the latest Adrenalin log.';
     return;
   }
   rows.forEach(r => body.appendChild(buildRow(r)));
@@ -276,7 +604,12 @@ async function load() {
     const resp = await fetch('/api/runs');
     const data = await resp.json();
     allRuns = data.runs || [];
+    const keys = new Set(allRuns.map(runKey));
+    for (const [k, v] of Array.from(anomalyCache.entries())) {
+      if (!keys.has(k) || v.status === 'error') anomalyCache.delete(k);
+    }
     if (activeTag !== 'all' && !allRuns.some(r => srcInfo(r).key === activeTag)) activeTag = 'all';
+    scheduleAnalyses();
     renderAll();
   } catch (e) { toast('Cannot reach hub: ' + e.message); }
 }

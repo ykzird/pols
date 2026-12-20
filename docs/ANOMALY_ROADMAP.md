@@ -9,13 +9,36 @@ A deterministic, explainable, validated detection framework built from the exist
 (no learned model). It should be portable across GPUs/games, quiet on idle/normal runs, and measurable
 against a repeatable benchmark.
 
-### Already shipped (session 6)
+### Already shipped
 
-- Adaptive run-relative activity gates instead of fixed GPU/power cutoffs.
+- Adaptive run-relative activity gates instead of fixed GPU/power cutoffs (session 6, PR #2).
 - Sparse Adrenalin stutter signals (`frametime`, `micro_stutter`, `heavy_stutter`), CPU throttle/thermal
   signals, 1%-low support signal.
 - Zero-RPM fan-stop gating and load-step thermal false-positive suppression.
 - `tools/anomaly-check.mjs` baseline synthetic regression tests.
+- Two-pass masked rolling baselines, session-gap handling, cooling-delta relational signal,
+  slow memory drift, and per-event `confidence`/`cause` metadata (PR #5).
+- Injection evaluation harness, invariance tests, JSON output and performance guard
+  (PR #5; 20 synthetic tests including presets/episodes/impact).
+- Report UX: deterministic episode/burst hierarchy, 0–100 impact scoring, confidence/cause
+  display and threshold explanations, Strict/Balanced/Sensitive presets, type/severity/cause/
+  confidence filters, Time/Impact sorting, and client-side JSON/CSV export (PR #6).
+- Data evolution: `pols import` for Afterburner/RivaTuner, HWiNFO, PresentMon and CapFrameX
+  CSVs; `pols sanitize` redacted-share export; `tools/import-check.mjs`; contribution checklist
+  in `docs/CONTRIBUTING_LOGS.md` (PR #7).
+- Hub/CLI integration: shared `/anomaly-core.js` detector endpoint extracted from the report
+  template; client-side dashboard anomaly summaries, sortable anomaly/rate columns, anomaly
+  filter chips and historical peer-baseline comparison; `tools/anomaly-check.mjs`
+  `--events`/`--sensitivity` detailed JSON export (PR #8).
+
+### v1 status notes
+
+- Deterministic framework workstreams 1–5 are implemented. Validation currently has 20 synthetic
+  detector tests + 12 importer/sanitize tests, archive injection recall 95.2% (60/63; FPS-drop
+  66.7%, all other types 100%) and 0 perf violations at `--max-ms 150` (worst ~94 ms on a
+  57k-sample run). Archive baseline event counts include real anomalies and are not a clean
+  false-alarm estimate; measuring false alarms ≤ ~1/hour on normal gameplay/community data
+  remains the open v1 validation item. Optional live detection during recording is deferred.
 
 ### v1 workstreams
 
@@ -32,15 +55,16 @@ against a repeatable benchmark.
    - Session-gap handling (suspend/resume, multi-session recordings).
    - Event metadata: confidence score, cause attribution, impact-oriented severity.
 
-3. **Event model and report UX (follow-up)**
+3. **Event model and report UX (shipped, PR #6)**
    - Two-level hierarchy: episodes/bursts containing micro-events, reducing alert fatigue.
-   - Baseline/threshold explanation overlays, sensitivity presets, event filters/export.
-   - Surface confidence/cause and root-cause chains in the anomaly table and tooltips.
+   - Threshold explanation details/presets, event filters/export, confidence/cause display.
+   - (Chart-drawn baseline/threshold overlay lines remain optional; explanations are in detail
+     rows and tooltips.)
 
-4. **Hub and CLI integration (follow-up)**
+4. **Hub and CLI integration (shipped, PR #8)**
    - Shared detector entry point / JSON output for hub and CLI.
    - Hub sorting/filtering by anomalies and run-to-run comparison against historical baselines.
-   - Optional live detection during recording.
+   - Optional live detection during recording (deferred).
 
 5. **Data evolution (see below)**
    - Importers for logs people already have (Afterburner/RivaTuner, HWiNFO, PresentMon, CapFrameX).

@@ -7,6 +7,8 @@
 //   node tools/anomaly-check.mjs --data <dir> --no-eval       run tests + detector over recordings only (no injection eval)
 //   node tools/anomaly-check.mjs --data <dir> --no-synthetic  recordings (+ injection eval) without synthetic tests
 //   node tools/anomaly-check.mjs --data <dir> --json          machine-readable JSON on stdout
+//   node tools/anomaly-check.mjs --data <dir> --json --events include per-file eventList/episodeList details (scored impact, nulls for non-finite)
+//   node tools/anomaly-check.mjs --data <dir> --sensitivity balanced|strict|sensitive  override detection preset (default balanced; invalid exits 2)
 //   node tools/anomaly-check.mjs --data <dir> --max-ms 120    optional perf guard: fail if any detect call exceeds limit
 //
 // No dependencies. The detector source is extracted from web/report.html so the harness
@@ -507,6 +509,90 @@ function summarize(events) {
   return counts;
 }
 
+// Detailed per-event/episode JSON export for --events. Non-finite numbers (e.g. NaN baselines on
+// bad samples) become null so the output is strict JSON without losing the existing result shape.
+function numOrNull(v) {
+  return typeof v === 'number' && isFinite(v) ? v : null;
+}
+function exportAnMetric(m) {
+  const src = m && typeof m === 'object' ? m : {};
+  const ratio = anHelpers.anMetricRatio(src);
+  return {
+    key: src.key !== undefined ? src.key : null,
+    label: src.label !== undefined ? src.label : null,
+    unit: src.unit !== undefined && src.unit !== null ? src.unit : '',
+    decimals: numOrNull(src.decimals),
+    direction: src.direction !== undefined ? src.direction : null,
+    base: numOrNull(src.base),
+    value: numOrNull(src.value),
+    delta: numOrNull(src.delta),
+    rel: numOrNull(src.rel),
+    thr: numOrNull(src.thr),
+    idx: numOrNull(src.idx),
+    ratio: numOrNull(ratio)
+  };
+}
+function exportImpactParts(p) {
+  if (!p || typeof p !== 'object') return null;
+  const out = {};
+  for (const k of Object.keys(p)) out[k] = numOrNull(p[k]);
+  return out;
+}
+function exportEventDetail(ev) {
+  return {
+    id: ev.id !== undefined ? ev.id : null,
+    episodeId: ev.episodeId !== undefined ? ev.episodeId : null,
+    type: ev.type !== undefined ? ev.type : null,
+    title: ev.title !== undefined ? ev.title : null,
+    severity: ev.severity !== undefined ? ev.severity : null,
+    start: numOrNull(ev.start),
+    end: numOrNull(ev.end),
+    dur: numOrNull(ev.dur),
+    startIdx: numOrNull(ev.startIdx),
+    endIdx: numOrNull(ev.endIdx),
+    confidence: numOrNull(ev.confidence),
+    cause: ev.cause !== undefined ? ev.cause : null,
+    causeLabel: ev.cause ? anHelpers.anCauseLabel(ev.cause) : null,
+    impact: numOrNull(ev.impact),
+    impactParts: exportImpactParts(ev.impactParts),
+    summary: ev.summary !== undefined && ev.summary !== null ? ev.summary : '',
+    metrics: Array.isArray(ev.metrics) ? ev.metrics.map(exportAnMetric) : []
+  };
+}
+function exportEpisodeDetail(ep) {
+  const children = Array.isArray(ep.children) ? ep.children : [];
+  return {
+    id: ep.id !== undefined ? ep.id : null,
+    start: numOrNull(ep.start),
+    end: numOrNull(ep.end),
+    dur: numOrNull(ep.dur),
+    severity: ep.severity !== undefined ? ep.severity : null,
+    confidence: numOrNull(ep.confidence),
+    cause: ep.cause !== undefined ? ep.cause : null,
+    causeLabel: ep.cause ? anHelpers.anCauseLabel(ep.cause) : null,
+    causes: Array.isArray(ep.causes) ? ep.causes.slice() : [],
+    impact: numOrNull(ep.impact),
+    impactParts: exportImpactParts(ep.impactParts),
+    primaryId: ep.primaryId !== undefined ? ep.primaryId : null,
+    primaryType: ep.primaryType !== undefined ? ep.primaryType : null,
+    primaryTitle: ep.primaryTitle !== undefined ? ep.primaryTitle : null,
+    title: ep.title !== undefined ? ep.title : null,
+    count: numOrNull(ep.count),
+    summary: ep.summary !== undefined && ep.summary !== null ? ep.summary : '',
+    metrics: Array.isArray(ep.metrics) ? ep.metrics.map(exportAnMetric) : [],
+    eventIds: children.map(ev => ev.id !== undefined ? ev.id : null),
+    events: children.map(exportEventDetail)
+  };
+}
+function buildEventDetailList(events, T) {
+  anHelpers.anScoreEvents(events);
+  const episodes = anHelpers.anBuildEpisodes(events, T);
+  return {
+    eventList: events.map(exportEventDetail),
+    episodeList: episodes.map(exportEpisodeDetail)
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Synthetic anomaly injection evaluation over real recordings
 // ---------------------------------------------------------------------------
@@ -528,7 +614,7 @@ const INJECTION_LABELS = {
 };
 const TOLERANCE_MS = 2000;
 
-function evaluateRecording(rec, baseRes, fileName, notePerf) {
+function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
   const T = rec.T, S0 = rec.S, header = rec.header, N = rec.n;
   const cols = (header && header.columns) || [];
   const colIdx = {};
@@ -1104,7 +1190,7 @@ function evaluateRecording(rec, baseRes, fileName, notePerf) {
     const S2 = S0.slice();
     plan.apply(S2);
     const t0 = process.hrtime.bigint();
-    const res = detect(T, S2, cols, header);
+    const res = detectWithOpts(T, S2, cols, header, detectOpts);
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     evalMs += ms;
     if (notePerf) notePerf(fileName, 'eval:' + type, ms);
@@ -1245,6 +1331,7 @@ function printEvalSummary(ev) {
 // ---------------------------------------------------------------------------
 
 let dataDir = null, json = false, runSynthetic = true, runEval = true, maxMs = null;
+let sensitivity = 'balanced', eventsDetail = false;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -1256,6 +1343,15 @@ for (let i = 0; i < argv.length; i++) {
     dataDir = argv[++i];
   } else if (a === '--json') {
     json = true;
+  } else if (a === '--events') {
+    eventsDetail = true;
+  } else if (a === '--sensitivity') {
+    const v = i + 1 < argv.length ? argv[++i] : '';
+    if (v !== 'balanced' && v !== 'strict' && v !== 'sensitive') {
+      console.error('invalid value for --sensitivity (expected balanced|strict|sensitive)');
+      process.exit(2);
+    }
+    sensitivity = v;
   } else if (a === '--no-synthetic') {
     runSynthetic = false;
   } else if (a === '--eval') {
@@ -1274,6 +1370,7 @@ for (let i = 0; i < argv.length; i++) {
     process.exit(2);
   }
 }
+const detectOpts = { sensitivity };
 
 const perfViolations = [];
 function notePerf(file, kind, ms) {
@@ -1318,20 +1415,25 @@ if (dataDir) {
     const p = path.join(dataDir, f);
     const rec = loadRecording(p);
     const t0 = process.hrtime.bigint();
-    const res = detect(rec.T, rec.S, rec.header.columns, rec.header);
+    const res = detectWithOpts(rec.T, rec.S, rec.header.columns, rec.header, detectOpts);
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     notePerf(f, 'baseline', ms);
     const item = {
       file: f, source: rec.header.source || '', samples: rec.n,
       events: res.events.length, counts: res.counts, types: summarize(res.events), ms: +ms.toFixed(1)
     };
+    if (eventsDetail) {
+      const detail = buildEventDetailList(res.events, rec.T);
+      item.eventList = detail.eventList;
+      item.episodeList = detail.episodeList;
+    }
     results.push(item);
     if (!json) {
       console.log(f.padEnd(28) + ' n=' + String(rec.n).padStart(6) + '  events=' + String(res.events.length).padStart(3) +
         '  ' + ms.toFixed(1) + ' ms  ' + JSON.stringify(item.types));
     }
     if (runEval) {
-      evalFiles.push(evaluateRecording(rec, res, f, notePerf));
+      evalFiles.push(evaluateRecording(rec, res, f, notePerf, detectOpts));
     }
   }
   if (!json) console.log('total: ' + files.length + ' runs, ' + results.reduce((a, r) => a + r.events, 0) + ' events');

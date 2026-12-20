@@ -63,6 +63,35 @@ CPU / system (Win32): CPU utilization (`GetSystemTimes`), CPU frequency (`CallNt
 - Hover gives synchronized tooltip + crosshair; legend chips toggle series; **Download JSON** exports the embedded payload.
 - Main metrics are a single condensed flat strip: hero columns for Avg FPS (+1% low), GPU temp peak (+avg/hotspot), GPU util and CPU util, plus a fifth `.summary-more` column on the right holding the smaller secondary metrics (0.1% low, frame time, GPU power, fan peak, peak VRAM, system RAM, duration). Avg / 1% low come from frame times when Adrenalin `*.FrameTime` was imported, otherwise from sampled FPS.
 
+### Anomaly detection harness
+
+`tools\anomaly-check.mjs` runs the report's deterministic detector (extracted from `web\report.html` using the same markers as the hub) without a browser or dependencies:
+
+```powershell
+# built-in synthetic regression tests (default; no recordings needed)
+node tools\anomaly-check.mjs
+
+# inspect recordings + injection eval, machine-readable, with per-event/episode detail
+node tools\anomaly-check.mjs --data <runs-dir> --json --events --sensitivity balanced
+
+# other options
+node tools\anomaly-check.mjs --data <runs-dir> --sensitivity strict --no-eval --max-ms 150
+node tools\anomaly-check.mjs --data <runs-dir> --no-synthetic --eval
+```
+
+- `--data <dir>` runs the detector over `.pols`/`.npf` recordings in `<dir>` (in-memory only; files are never modified) and, unless `--no-eval`, evaluates synthetic anomaly injections.
+- `--json` emits machine-readable JSON (`synthetic`, `results`, optional `eval`/`perf`).
+- `--events` adds to each per-file JSON result an `eventList` (each scored event with `id`, `type`, `title`, `severity`, `start`, `end`, `dur`, `confidence`, `cause`, `impact`, `impactParts`, `summary`, `metrics`) and an `episodeList` (deterministic episodes with child event ids and events). Non-finite metric values are emitted as `null`; the existing numeric `events`, `counts` and `types` fields are unchanged.
+- `--sensitivity balanced|strict|sensitive` (default `balanced`) selects the detector preset for per-file detection and injection evaluation; invalid values exit with status 2.
+- `--no-synthetic`, `--no-eval`, `--eval` and `--max-ms <ms>` keep their existing behavior.
+
+Dashboard integration (served by `pols serve`):
+
+- `GET /anomaly-core.js` serves the shared detector core extracted at runtime from `web/report.html` between the `function anFmtVal` and `const rgba =` markers (single source of truth, no duplicated detector code), wrapped as an IIFE exposing `window.PolsAnomaly = { detectAnomalies, anScoreEvents, anBuildEpisodes, anCauseLabel }`. Response: `application/javascript; charset=utf-8`, `Cache-Control: no-store`.
+- The dashboard loads `/anomaly-core.js` and analyzes runs client-side at balanced sensitivity from the raw `/api/runs/<id>/pols` bytes, caching summaries in memory per run identity (`id`, sample count, duration) and updating rows progressively with an `Analyzing X/Y runs…` / `N runs analyzed` status.
+- The runs table adds sortable **Anomalies** (`event count · episode count`, a high-severity pill when present, tooltip with severity totals, top types and peak impact) and **Anomaly rate** (`events/h` plus a compact comparison against the historical peer baseline: same source-group peers when at least 2 analyzed peers exist, otherwise all other analyzed runs; labels such as `1.4× typical`, `below typical`, `≈ typical`, `above typical`, or `no baseline`, with peer count, grouping and median rate in the tooltip).
+- Anomaly filter chips **All**, **Flagged** (events > 0), **High severity** (high > 0) and **Clean** (events == 0) show counts, combine with the existing source-tag filters, and treat pending/error runs as matching only **All** until resolved. Failed analyses show a `Failed` cell placeholder with the error in its tooltip.
+
 ### Importing existing Adrenalin logs
 
 Hub dashboard → **Import latest Adrenalin log** button, or CLI:
@@ -123,7 +152,8 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 
 ### Hub API
 
-- `GET /` dashboard (brand/logo link back to home; runs rendered as a sortable table with tag filters; drop/import actions stay quiet until hover/focus)
+- `GET /` dashboard (brand/logo link back to home; runs rendered as a sortable table with tag filters, anomaly columns/filter chips and peer-baseline rate comparison; drop/import actions stay quiet until hover/focus)
+- `GET /anomaly-core.js` shared anomaly detector core extracted from the report template at runtime (no-store; exposes `window.PolsAnomaly`)
 - `GET /api/runs` list runs with summaries
 - `POST /api/runs` upload raw `.pols` (or legacy `.npf`) (`Content-Type: application/octet-stream`)
 - `GET /run/<id>` interactive report (also `/run/<id>/report.html`)
