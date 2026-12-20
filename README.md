@@ -21,7 +21,7 @@ bin\pols.exe serve
 bin\pols.exe record --label <Game> --watch <Game>.exe --upload http://127.0.0.1:8787/api/runs
 ```
 
-- `pols serve` also exposes an auto-tracked **Games** page at `http://127.0.0.1:8787/games` (linked from the dashboard header). Add games manually or scan installed Steam/Epic games; enabled games start recording automatically when launched and the run is uploaded to the hub. See [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md).
+- `pols serve` also exposes an auto-tracked **Games** page at `http://127.0.0.1:8787/games` (linked from the dashboard header). Add games manually, scan supported launchers, or use **Record now**; enabled games start recording automatically when launched and the run is uploaded to the hub. See [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md).
 - Stop recording with **F9**, `Ctrl+C`, or let `--watch <Game>.exe` stop it automatically when the game exits.
 - `--seconds 60` records for a fixed duration.
 - `--interval 50` sets the sample interval in ms (default 50 ms = 20 Hz; ADLX itself refreshes metrics every 250 ms, timestamps are QPC-stamped).
@@ -39,7 +39,8 @@ Files per run in the output folder:
 
 ```text
 pols record [options]                        record an ADLX run (see: pols record --help)
-pols serve [-addr host:port] [-data dir]     serve dashboard + reports (default 127.0.0.1:8787, data = <exe dir>\data)
+pols serve [-addr host:port] [-data dir] [--hidden] [--no-tray]
+                                              serve dashboard + reports (default 127.0.0.1:8787, data = <exe dir>\data)
 pols import-amd [dir] [-data dir]            import Adrenalin CSV/FrameTime logs (default dir %LOCALAPPDATA%\AMD\CN)
 pols import <file> [-format auto|afterburner|hwinfo|presentmon|capframex] [-label text] [-data dir]
                                              import an existing Afterburner/RivaTuner, HWiNFO, PresentMon or CapFrameX log
@@ -169,21 +170,25 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 - `POST /api/games` add a game (`{"label":"...","exe":"Game.exe"}`; label optional, `exe` may be a full path; returns `{"game":Game,"added":true|false}`)
 - `PATCH /api/games/<id>` enable/disable a tracked game (`{"enabled":false}`; returns `{"game":Game}`)
 - `DELETE /api/games/<id>` remove a tracked game (returns `{"deleted":"<id>"}`)
-- `POST /api/games/scan` best-effort Steam/Epic discovery (`{}`; returns `{"scanned":N,"added":M,"updated":U,"games":[...]}`; re-scan updates an existing scanned entry if exe selection improved)
+- `POST /api/games/scan` best-effort Steam/Epic/GOG/EA/Ubisoft discovery (`{}`; returns `{"scanned":N,"added":M,"updated":U,"games":[...]}`; re-scan updates an existing scanned entry if exe selection improved)
 - `GET /api/recording` live recording status JSON (`active`, `state` = `idle|recording|stopping`, `gameId`, `label`, `exe`, `pid`, `startedAt`, `lastError`, `lastExitCode`, `lastFinishedAt`)
+- `POST /api/recording/start` start a tracked game now (`{"gameId":"..."}`) or an ad-hoc executable (`{"label":"...","exe":"Game.exe"}`); returns status JSON, `404` for unknown game and `409` if a recording is active/stopping
 - `POST /api/recording/stop` gracefully stop the active recording (`{}`; idle is a 200 no-op; returns status JSON)
+- `GET /api/autostart` get Windows-login autostart status (`{"enabled":bool,"command":"..."}`); `PUT /api/autostart` with `{"enabled":true|false}` sets it and returns the status
+- `POST /api/shutdown` request graceful hub shutdown (`{}`; returns `{"shuttingDown":true}`)
 - Hub data lives in `bin\data\runs\*.pols` by default (`-data` flag to change); legacy `*.npf` runs are listed alongside them.
 - The hub uses a compact WinSock-based HTTP/1.1 connection handler with a 10 s per-read/write connection timeout (idle/partial clients are dropped instead of pinning worker threads); supports `Content-Length`, chunked uploads, `Expect: 100-continue`, and `HEAD`.
 
 ### Auto-tracked games
 
-`pols serve` runs a background supervisor that watches enabled games' executable basenames (~500 ms polling, case-insensitive), starts a hidden `pols record` child on a launch edge, and stops it cleanly on game exit or via the Games page **Stop** button. Only one recording runs at a time; games already running when the hub starts are not auto-started, and a game is not restarted after a manual stop until it exits (see [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md) for the full contract).
+`pols serve` runs a background supervisor that watches enabled games' executable basenames (~500 ms polling, case-insensitive), starts a hidden `pols record` child on a launch edge, and stops it cleanly on game exit or via the Games page **Stop** button. **Record now** can start a tracked or ad-hoc game immediately. Only one recording runs at a time; games already running when the hub starts are not auto-started, and a game is not restarted after a manual stop until it exits (see [`docs/AUTO_TRACKED_GAMES.md`](docs/AUTO_TRACKED_GAMES.md) for the full contract).
 
 - Tracked games persist in `<data>\games.json` (same `-data` root as `runs\`; version 1, atomic saves, only exe basename/label/source/enabled are stored). Missing or malformed config loads as an empty list.
-- Game discovery uses `POLS_STEAM_DIR` and `POLS_EPIC_MANIFESTS_DIR` env overrides for the Steam root and Epic manifest folder (useful when Steam/Epic live elsewhere and for tests). Manual add/fix always works for other launchers.
-- All `/api/games*` and `/api/recording*` endpoints are loopback-only (non-loopback peers get `403 {"error":"local requests only"}`) and mutating control routes require `Content-Type: application/json` (`415` otherwise, blocking simple cross-site form/fetch requests). No CORS headers are added.
-- Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temp hub data dir + port, fake Steam/Epic roots, and a renamed copy of `ping.exe` as a fake game; exercises manual CRUD/persistence, scan dedupe, content-type guards, auto start/stop via the real recorder, and disabled-game behavior). Auto start/stop uses the real ADLX recorder, so those cases need the target AMD machine with the built `bin\pols.exe`.
-- Not yet included: tray icon, notifications, Windows-login autostart, and launcher discovery beyond Steam/Epic (manual add still covers other launchers).
+- Game discovery includes Steam, Epic, GOG, EA and Ubisoft Connect. `POLS_STEAM_DIR` and `POLS_EPIC_MANIFESTS_DIR` override Steam/Epic roots; `POLS_GOG_REG_KEY`, `POLS_EA_REG_KEY` and `POLS_UBISOFT_REG_KEY` replace their registry roots with HKCU subkeys for tests. `POLS_AUTOSTART_REG_KEY` similarly redirects autostart's Run key for tests. These seams should not normally be set by users. Xbox/Game Pass installs under protected `WindowsApps` are not scanned; add those games manually.
+- Games, recording, autostart and shutdown control endpoints are loopback-only (non-loopback peers get `403 {"error":"local requests only"}`); mutating control routes require `Content-Type: application/json` (`415` otherwise, blocking simple cross-site form/fetch requests). No CORS headers are added.
+- Tray icon is enabled by default; double-click opens the dashboard and the context menu offers **Open Pols Hub**, **Stop recording** and **Quit**. Notifications report recording start, completion and errors. `serve --no-tray` or `POLS_NO_TRAY=1` disables the tray; `serve --hidden` hides the console (the tray remains enabled unless disabled separately).
+- **Start with Windows** stores a quoted `pols.exe serve --hidden` command in the current user's Windows Run key. `POST /api/shutdown`, Ctrl+C/Break/Close and tray **Quit** use graceful shutdown: the hub asks the recorder to finalize and upload before exiting (bounded wait; a hard-killed hub cannot coordinate recorder shutdown).
+- Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temporary hub, fake launcher roots/registry keys and renamed `ping.exe` executables). Recorder start/stop/shutdown cases invoke the real ADLX recorder and need a compatible AMD machine with the built `bin\pols.exe`; hubs run with `POLS_NO_TRAY=1`.
 
 ## Build
 
@@ -205,7 +210,7 @@ Source layout:
 | `src/format.zig` | `POLS`/`NPF1` recording parse/encode, header JSON, report HTML, summaries |
 | `src/record.zig` | `record` command (including `--stop-event` graceful stop) |
 | `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete, games API + supervisor wiring |
-| `src/games.zig` | Auto-tracked games model, JSON persistence, exe/label normalization, Steam/Epic discovery |
+| `src/games.zig` | Auto-tracked games model, JSON persistence, exe/label normalization, launcher discovery |
 | `src/supervisor.zig` | Background game watcher: process polling, recorder child lifecycle, recording status |
 | `src/amd.zig` | Adrenalin CSV / FrameTime importer |
 | `src/importers.zig` | Afterburner/RivaTuner, HWiNFO, PresentMon and CapFrameX CSV importers + sanitized export |
@@ -229,7 +234,7 @@ The ADLX SDK definitions the ADLX binding is derived from remain under their own
 
 ## Notes
 
-- Loads `amdadlx64.dll` from System32 (`LoadLibraryEx`) and calls `ADLXInitialize2` directly; no installer, no admin, no registry changes, no files touched until a run stops (metrics are buffered in memory per run).
+- Loads `amdadlx64.dll` from System32 (`LoadLibraryEx`) and calls `ADLXInitialize2` directly; no installer or admin required. The registry is changed only if you opt in to Windows-login autostart; recording metrics stay buffered in memory until a run stops.
 - Measured on RX 6800 XT / Adreno driver 32.0.21045.35002: 50 ms polling ≈ 3% of one core, ~20 MB working set (mostly ADLX DLLs), 20 samples/s; `--interval 250` matches ADLX's refresh and cuts CPU further.
 - Rebuild reports after changing `web\report.html`: `build.ps1` re-embeds the template into the binary.
 - Report HTML generation uses direct Ryu shortest-f32 formatting / pre-reserved buffers (~3× faster than the earlier generic formatter; byte-identical output on existing recordings).

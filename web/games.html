@@ -63,6 +63,9 @@ main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
 .toolbar h2{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:0;font-weight:600;display:flex;align-items:center;gap:8px}
 .count{font-size:11px;color:#93a0b8;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 8px;letter-spacing:0;font-weight:500;font-variant-numeric:tabular-nums}
 .toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.autostart{display:inline-flex;align-items:center;gap:7px;color:#c7d2e5;font-size:12px;white-space:nowrap}
+.autostart input{width:15px;height:15px;margin:0;accent-color:var(--accent);cursor:pointer}
+.autostart input:disabled{opacity:.45;cursor:not-allowed}
 .addform{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px;margin:0 0 16px}
 .field{display:flex;flex-direction:column;gap:5px;min-width:0;flex:0 1 220px}
 .field.grow{flex:1 1 280px}
@@ -99,8 +102,12 @@ main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
 .badge{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:#c7d2e5;white-space:nowrap;line-height:1.5}
 .badge.src-steam{border-color:rgba(94,200,255,.42);color:#a9e0ff;background:rgba(94,200,255,.08)}
 .badge.src-epic{border-color:rgba(167,139,250,.42);color:#d7c8ff;background:rgba(167,139,250,.09)}
+.badge.src-gog{border-color:rgba(255,185,77,.42);color:#ffd590;background:rgba(255,185,77,.08)}
+.badge.src-ea{border-color:rgba(255,92,77,.36);color:#ffb0a6;background:rgba(255,92,77,.08)}
+.badge.src-ubisoft{border-color:rgba(94,200,255,.36);color:#a9e0ff;background:rgba(94,200,255,.07)}
 .badge.src-manual{border-color:rgba(255,92,77,.36);color:#ffb0a6;background:rgba(255,92,77,.08)}
-.games-table .actions{text-align:right;width:80px}
+.games-table .actions{text-align:right;width:170px;white-space:nowrap}
+.games-table .recordbtn{padding:5px 9px;font-size:11px}
 .games-table .del{appearance:none;border:0;background:transparent;color:#6f7c92;cursor:pointer;padding:4px 6px;border-radius:6px;font:inherit;font-size:11px}
 .games-table .del:hover{color:var(--err);background:rgba(251,113,133,.08)}
 .games-table .del:focus-visible{outline:2px solid rgba(251,113,133,.65);outline-offset:1px}
@@ -150,7 +157,11 @@ main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
   <div class="toolbar">
     <h2>Auto-tracked games <span class="count" id="gameCount" aria-live="polite">…</span></h2>
     <div class="toolbar-actions">
-      <button type="button" class="btn primary" id="scanBtn" title="Search installed Steam and Epic games">Scan installed games</button>
+      <label class="autostart" title="Start Pols Hub when you sign in to Windows">
+        <input type="checkbox" id="autostartChk" disabled>
+        <span>Start with Windows</span>
+      </label>
+      <button type="button" class="btn primary" id="scanBtn" title="Search installed Steam, Epic, GOG, EA and Ubisoft games">Scan installed games</button>
       <button type="button" class="btn" id="refreshBtn">Refresh</button>
     </div>
   </div>
@@ -185,14 +196,14 @@ main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
       <tbody id="gamesBody"></tbody>
     </table>
   </div>
-  <div class="empty" id="empty" hidden>No games tracked yet. Add a game above (for example <code>Game.exe</code>) or use <b>Scan installed games</b> to find Steam and Epic installations.</div>
+  <div class="empty" id="empty" hidden>No games tracked yet. Add a game above (for example <code>Game.exe</code>) or use <b>Scan installed games</b> to find Steam, Epic, GOG, EA and Ubisoft installations. Xbox/Game Pass games can be added manually.</div>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 const $ = id => document.getElementById(id);
 const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3800); };
 const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const SOURCE_LABEL = { steam: 'Steam', epic: 'Epic', manual: 'Manual' };
+const SOURCE_LABEL = { steam: 'Steam', epic: 'Epic', gog: 'GOG', ea: 'EA', ubisoft: 'Ubisoft', manual: 'Manual' };
 const fmtWhen = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
 const fmtElapsed = ms => { ms = Math.max(0, +ms || 0); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); };
 
@@ -204,6 +215,10 @@ let lastStatus = null;
 let statusChecked = false;
 let statusInFlight = false;
 let stopInFlight = false;
+let startInFlight = false;
+let startingGameId = null;
+let autostartAvailable = false;
+let autostartInFlight = false;
 
 async function api(url, opts = {}) {
   const init = { cache: 'no-store', ...opts };
@@ -221,11 +236,12 @@ async function api(url, opts = {}) {
 }
 const postJson = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
 const patchJson = (url, body) => api(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
+const putJson = (url, body) => api(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
 
 function sourceBadge(source) {
   const key = String(source || 'manual').toLowerCase();
   const label = SOURCE_LABEL[key] || source || 'Manual';
-  const cls = key === 'steam' || key === 'epic' || key === 'manual' ? key : 'manual';
+  const cls = Object.prototype.hasOwnProperty.call(SOURCE_LABEL, key) ? key : 'manual';
   return '<span class="badge src-' + cls + '">' + escapeHtml(label) + '</span>';
 }
 
@@ -253,7 +269,10 @@ function renderGames() {
         '<div class="gameid">' + idAttr + '</div></td>' +
       '<td><span class="exe">' + escapeHtml(g.exe) + '</span></td>' +
       '<td>' + sourceBadge(g.source) + '</td>' +
-      '<td class="actions"><button type="button" class="del" data-id="' + idAttr + '" title="Stop tracking ' + escapeHtml(label) + '">Delete</button></td>';
+      '<td class="actions"><button type="button" class="btn recordbtn" data-id="' + idAttr + '"' +
+        (recordingBusy() ? ' disabled' : '') + ' title="Start recording ' + escapeHtml(label) + '">' +
+        (startInFlight && startingGameId === g.id ? 'Starting…' : 'Record now') + '</button> ' +
+        '<button type="button" class="del" data-id="' + idAttr + '" title="Stop tracking ' + escapeHtml(label) + '">Delete</button></td>';
 
     const chk = tr.querySelector('.enablechk');
     chk.addEventListener('change', async () => {
@@ -289,9 +308,78 @@ function renderGames() {
         loadGames();
       }
     });
+    tr.querySelector('.recordbtn').addEventListener('click', () => startRecording(g));
     body.appendChild(tr);
   });
   syncActiveRows();
+}
+
+function recordingBusy() {
+  const state = lastStatus && String(lastStatus.state || '').toLowerCase();
+  return startInFlight || !!(lastStatus && lastStatus.active) || state === 'recording' || state === 'stopping';
+}
+
+async function startRecording(game) {
+  if (recordingBusy()) return;
+  startInFlight = true;
+  startingGameId = game.id;
+  renderGames();
+  try {
+    const st = await postJson('/api/recording/start', { gameId: game.id });
+    if (st && typeof st === 'object') {
+      lastStatus = st;
+      statusChecked = true;
+      renderRecording();
+    }
+    toast('Recording started for ' + (game.label || game.exe));
+    await pollStatus();
+  } catch (e) {
+    toast('Record now failed: ' + e.message);
+    await pollStatus();
+  } finally {
+    startInFlight = false;
+    startingGameId = null;
+    renderGames();
+  }
+}
+
+async function loadAutostart() {
+  const chk = $('autostartChk');
+  chk.disabled = true;
+  try {
+    const data = await api('/api/autostart');
+    if (!data || typeof data.enabled !== 'boolean') throw new Error('Invalid autostart status from hub');
+    autostartAvailable = true;
+    chk.checked = data.enabled;
+    chk.title = 'Start Pols Hub when you sign in to Windows';
+  } catch (e) {
+    autostartAvailable = false;
+    chk.checked = false;
+    chk.title = 'Windows autostart is unavailable: ' + e.message;
+    toast('Could not load Windows autostart setting: ' + e.message);
+  } finally {
+    chk.disabled = !autostartAvailable;
+  }
+}
+
+async function setAutostart() {
+  const chk = $('autostartChk');
+  if (!autostartAvailable || autostartInFlight) return;
+  const desired = chk.checked;
+  autostartInFlight = true;
+  chk.disabled = true;
+  try {
+    const data = await putJson('/api/autostart', { enabled: desired });
+    if (!data || typeof data.enabled !== 'boolean') throw new Error('Invalid autostart response from hub');
+    chk.checked = data.enabled;
+    toast(data.enabled ? 'Pols Hub will start with Windows' : 'Pols Hub will not start with Windows');
+  } catch (e) {
+    chk.checked = !desired;
+    toast('Windows autostart update failed: ' + e.message);
+  } finally {
+    autostartInFlight = false;
+    chk.disabled = !autostartAvailable;
+  }
 }
 
 function syncActiveRows() {
@@ -301,6 +389,11 @@ function syncActiveRows() {
     tr.classList.toggle('active', on);
     const pill = tr.querySelector('.recpill');
     if (pill) pill.hidden = !on;
+    const recordBtn = tr.querySelector('.recordbtn');
+    if (recordBtn) {
+      recordBtn.disabled = recordingBusy();
+      recordBtn.textContent = startInFlight && startingGameId === recordBtn.dataset.id ? 'Starting…' : 'Record now';
+    }
   });
 }
 
@@ -355,7 +448,7 @@ function renderRecording() {
   } else if (state === 'checking') {
     $('recIdle').textContent = 'Checking recording status…';
   } else if (state === 'idle') {
-    $('recIdle').textContent = 'No game recording right now. Enabled games start automatically when launched.';
+    $('recIdle').textContent = 'No game recording right now. Use Record now for a one-off recording, or enable auto-tracking to start when a game launches.';
   } else {
     $('recIdle').textContent = 'Cannot reach the hub recording status.';
   }
@@ -426,7 +519,7 @@ async function scanGames() {
     } else {
       await loadGames();
     }
-    toast(scanned === 0 ? 'No installed Steam or Epic games found' : ('Scanned ' + scanned + ' game' + (scanned === 1 ? '' : 's') + ', added ' + added + ' new' + (updated > 0 ? ', updated ' + updated : '')));
+    toast(scanned === 0 ? 'No installed Steam, Epic, GOG, EA or Ubisoft games found' : ('Scanned ' + scanned + ' game' + (scanned === 1 ? '' : 's') + ' from Steam, Epic, GOG, EA and Ubisoft; added ' + added + ' new' + (updated > 0 ? ', updated ' + updated : '')));
   } catch (e) {
     toast('Scan failed: ' + e.message);
   } finally {
@@ -436,6 +529,7 @@ async function scanGames() {
 }
 
 $('stopBtn').addEventListener('click', stopRecording);
+$('autostartChk').addEventListener('change', setAutostart);
 $('scanBtn').addEventListener('click', scanGames);
 $('refreshBtn').addEventListener('click', () => { loadGames(); pollStatus(); });
 $('addForm').addEventListener('submit', async e => {
@@ -476,6 +570,7 @@ renderGames();
 renderRecording();
 loadGames();
 pollStatus();
+loadAutostart();
 setInterval(pollStatus, 1500);
 setInterval(updateElapsed, 500);
 </script>

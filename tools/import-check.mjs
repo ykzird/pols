@@ -650,6 +650,7 @@ test('report route serves an imported run', async () => {
     cwd: root,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, POLS_NO_TRAY: '1' },
   });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d.toString(); });
