@@ -1,7 +1,8 @@
 # Auto-tracked games and automatic recording
 
-Status: **MVP design proposal** for issue #11. Phase 2 (tray icon, Windows-login startup, more
-launchers) is intentionally out of scope for this pass.
+Status: **MVP implemented** for issue #11 (`docs/AUTO_TRACKED_GAMES.md` is the design contract).
+Phase 2 (tray icon, Windows-login startup, more launchers) is intentionally out of scope for this
+pass.
 
 ## Goal
 

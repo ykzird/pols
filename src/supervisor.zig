@@ -101,6 +101,8 @@ pub fn start(self: *Supervisor) void {
         return;
     }
     self.started = true;
+    // Capture the startup baseline before the supervisor thread can observe a launch.
+    seedNewPrevLocked(self);
     self.mutex.unlock();
     const t = std.Thread.spawn(.{}, threadMain, .{self}) catch {
         self.mutex.lock();
@@ -376,6 +378,30 @@ fn gameListHasExeKey(self: *Supervisor, key: []const u8) bool {
     return false;
 }
 
+/// Seed previous-running state for games that don't have it yet, using the current
+/// process table. This baseline ensures a game is only auto-started on a real
+/// not-running -> running transition after the hub/game entry exists.
+fn seedNewPrevLocked(self: *Supervisor) void {
+    for (self.game_list.games.items) |g| seedPrevForExeLocked(self, g.exe);
+}
+
+fn seedPrevForExeLocked(self: *Supervisor, exe: []const u8) void {
+    const key = lowerDupe(self.internal_alloc, exe) orelse return;
+    for (self.prev.items) |*p| {
+        if (std.mem.eql(u8, p.key, key)) {
+            self.internal_alloc.free(key);
+            return;
+        }
+    }
+    self.prev.append(.{
+        .key = key,
+        .running = win.processRunning(exe),
+        .initialized = true,
+    }) catch {
+        self.internal_alloc.free(key);
+    };
+}
+
 fn mapGamesError(e: anyerror) Error {
     return switch (e) {
         error.InvalidInput => error.InvalidInput,
@@ -473,7 +499,12 @@ pub fn addGameJson(self: *Supervisor, allocator: std.mem.Allocator, label: []con
     const ia = self.internal_alloc;
 
     const added = games.addGame(ia, &self.game_list, label, exe_raw, "manual") catch |e| return mapGamesError(e);
-    if (added) try saveLocked(self);
+    if (added) {
+        try saveLocked(self);
+        // Seed the new game's baseline immediately: if it is not running yet, a fast
+        // launch right after Add should still be seen as a launch edge.
+        seedNewPrevLocked(self);
+    }
 
     var arena = std.heap.ArenaAllocator.init(ia);
     defer arena.deinit();
@@ -548,7 +579,10 @@ pub fn scanGamesJson(self: *Supervisor, allocator: std.mem.Allocator) ![]u8 {
     defer self.mutex.unlock();
 
     const res = games.scanInstalled(self.internal_alloc, &self.game_list) catch |e| return mapGamesError(e);
-    if (res.added > 0) try saveLocked(self);
+    if (res.added > 0) {
+        try saveLocked(self);
+        seedNewPrevLocked(self);
+    }
 
     var out = std.ArrayList(u8).init(allocator);
     errdefer out.deinit();
