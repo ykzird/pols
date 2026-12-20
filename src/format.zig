@@ -35,6 +35,8 @@ pub const Header = struct {
     label: []const u8 = "",
     started_at: []const u8 = "",
     source: []const u8 = "",
+    game_id: []const u8 = "",
+    game_exe: []const u8 = "",
     gpu: []const u8 = "",
     gpu_vram_total_mb: f64 = 0,
     duration_ms: f64 = 0,
@@ -454,6 +456,8 @@ pub fn parseNpf(allocator: std.mem.Allocator, data: []const u8) SniffError!NPF {
     header.label = jstr(obj, "label") orelse "";
     header.started_at = jstr(obj, "startedAt") orelse "";
     header.source = jstr(obj, "source") orelse "";
+    header.game_id = jstr(obj, "gameId") orelse "";
+    header.game_exe = jstr(obj, "gameExe") orelse "";
     header.gpu = jstr(obj, "gpu") orelse "";
     header.gpu_vram_total_mb = jf64(obj, "gpuVramTotalMB");
     header.duration_ms = jf64(obj, "durationMs");
@@ -554,6 +558,14 @@ pub fn encodeHeaderJson(allocator: std.mem.Allocator, h: Header) ![]u8 {
     try writeJsonString(w, h.started_at);
     try w.writeAll(",\"source\":");
     try writeJsonString(w, h.source);
+    if (h.game_id.len > 0) {
+        try w.writeAll(",\"gameId\":");
+        try writeJsonString(w, h.game_id);
+    }
+    if (h.game_exe.len > 0) {
+        try w.writeAll(",\"gameExe\":");
+        try writeJsonString(w, h.game_exe);
+    }
     if (h.gpu.len > 0) {
         try w.writeAll(",\"gpu\":");
         try writeJsonString(w, h.gpu);
@@ -810,6 +822,8 @@ pub const RunInfo = struct {
     gpu: []const u8,
     summary: Summary,
     url: []const u8,
+    game_id: []const u8 = "",
+    game_exe: []const u8 = "",
 };
 
 pub fn writeRunInfoJson(w: anytype, info: RunInfo) !void {
@@ -819,6 +833,14 @@ pub fn writeRunInfoJson(w: anytype, info: RunInfo) !void {
     try writeJsonString(w, info.label);
     try w.writeAll(",\"source\":");
     try writeJsonString(w, info.source);
+    if (info.game_id.len > 0) {
+        try w.writeAll(",\"gameId\":");
+        try writeJsonString(w, info.game_id);
+    }
+    if (info.game_exe.len > 0) {
+        try w.writeAll(",\"gameExe\":");
+        try writeJsonString(w, info.game_exe);
+    }
     try w.writeAll(",\"startedAt\":");
     try writeJsonString(w, info.started_at);
     try w.writeAll(",\"durationMs\":");
@@ -894,4 +916,79 @@ pub fn prettyJson(allocator: std.mem.Allocator, compact: []const u8) ![]u8 {
         }
     }
     return out.toOwnedSlice();
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+test "header game metadata encode/parse roundtrip" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const h = Header{
+        .id = "run-1",
+        .label = "My Game",
+        .started_at = "2026-12-20T10:00:00Z",
+        .source = "pols",
+        .game_id = "steam:123",
+        .game_exe = "MyGame.exe",
+        .duration_ms = 10,
+    };
+    const rows = [_]SampleRow{.{ .t = 0, .v = &.{} }};
+    const bytes = try encodeNpf(a, h, &rows);
+    const n = try parseNpf(a, bytes);
+    try std.testing.expectEqualStrings("steam:123", n.header.game_id);
+    try std.testing.expectEqualStrings("MyGame.exe", n.header.game_exe);
+    try std.testing.expect(std.mem.indexOf(u8, n.header_raw, "\"gameId\":\"steam:123\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, n.header_raw, "\"gameExe\":\"MyGame.exe\"") != null);
+}
+
+test "header without game metadata stays compatible" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const h = Header{
+        .id = "run-2",
+        .label = "Old Run",
+        .started_at = "2026-12-20T10:00:00Z",
+        .source = "pols",
+        .duration_ms = 10,
+    };
+    const rows = [_]SampleRow{.{ .t = 0, .v = &.{} }};
+    const bytes = try encodeNpf(a, h, &rows);
+    const n = try parseNpf(a, bytes);
+    try std.testing.expectEqualStrings("", n.header.game_id);
+    try std.testing.expectEqualStrings("", n.header.game_exe);
+    try std.testing.expect(std.mem.indexOf(u8, n.header_raw, "gameId") == null);
+    try std.testing.expect(std.mem.indexOf(u8, n.header_raw, "gameExe") == null);
+}
+
+test "run info JSON includes game metadata only when present" {
+    var out = std.ArrayList(u8).init(std.testing.allocator);
+    defer out.deinit();
+    const base = RunInfo{
+        .id = "r1",
+        .label = "Game",
+        .source = "pols",
+        .started_at = "2026-12-20T10:00:00Z",
+        .duration_ms = 1000,
+        .sample_count = 2,
+        .gpu = "",
+        .summary = .{},
+        .url = "/run/r1",
+    };
+    try writeRunInfoJson(out.writer(), base);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "gameId") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "gameExe") == null);
+
+    out.clearRetainingCapacity();
+    var with_meta = base;
+    with_meta.game_id = "g1";
+    with_meta.game_exe = "Game.exe";
+    try writeRunInfoJson(out.writer(), with_meta);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "\"gameId\":\"g1\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "\"gameExe\":\"Game.exe\"") != null);
 }

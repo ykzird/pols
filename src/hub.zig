@@ -7,10 +7,15 @@ const amd = @import("amd.zig");
 const supervisor = @import("supervisor.zig");
 const tray = @import("tray.zig");
 const autostart = @import("autostart.zig");
+const settings = @import("settings.zig");
 
 const index_html: []const u8 = @embedFile("index.html");
 const compare_html: []const u8 = @embedFile("compare.html");
 const games_html: []const u8 = @embedFile("games.html");
+const library_html: []const u8 = @embedFile("library.html");
+const favicon_ico: []const u8 = @embedFile("pulse-app-icon.ico");
+const app_icon_png: []const u8 = @embedFile("pulse-app-icon-256.png");
+const wordmark_png: []const u8 = @embedFile("pols-wordmark-640.png");
 
 // Per-connection socket I/O timeout (matches the old Go hub's 10 s header timeout).
 // Detached handler threads otherwise block forever on idle/slow clients.
@@ -30,6 +35,8 @@ pub const Hub = struct {
     runs_dir: []const u8,
     supervisor: ?*supervisor.Supervisor = null,
     shutdown: ?*std.atomic.Value(bool) = null,
+    settings: ?*settings.Settings = null,
+    data_dir: []const u8 = "",
 };
 
 const Resp = struct {
@@ -401,6 +408,8 @@ fn makeRunInfo(alloc: std.mem.Allocator, n: *const format.NPF, url_id: []const u
         .gpu = n.header.gpu,
         .summary = format.summarize(alloc, n),
         .url = url,
+        .game_id = n.header.game_id,
+        .game_exe = n.header.game_exe,
     };
 }
 
@@ -575,6 +584,7 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
     // Auto-tracking control endpoints are loopback-only (no CORS headers are added).
     if (std.mem.startsWith(u8, path, "/api/games") or
         std.mem.startsWith(u8, path, "/api/recording") or
+        std.mem.startsWith(u8, path, "/api/settings") or
         std.mem.eql(u8, path, "/api/autostart") or
         std.mem.eql(u8, path, "/api/shutdown"))
     {
@@ -597,6 +607,17 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
         };
     }
 
+    // GET /library — embedded game-centric Library UI.
+    if (std.mem.eql(u8, path, "/library") or std.mem.eql(u8, path, "/library/")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "text/html; charset=utf-8",
+            .body = library_html,
+            .cache_control = "no-store",
+        };
+    }
+
     // GET /compare?a=<id>&b=<id> — side-by-side run comparison page (query is read client-side).
     if (std.mem.eql(u8, path, "/compare")) {
         if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
@@ -605,6 +626,35 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
             .content_type = "text/html; charset=utf-8",
             .body = compare_html,
             .cache_control = "no-store",
+        };
+    }
+
+    // Embedded brand assets shared by the hub UI pages.
+    if (std.mem.eql(u8, path, "/favicon.ico")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/x-icon",
+            .body = favicon_ico,
+            .cache_control = "public, max-age=86400",
+        };
+    }
+    if (std.mem.eql(u8, path, "/icon.png")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/png",
+            .body = app_icon_png,
+            .cache_control = "public, max-age=86400",
+        };
+    }
+    if (std.mem.eql(u8, path, "/wordmark.png")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/png",
+            .body = wordmark_png,
+            .cache_control = "public, max-age=86400",
         };
     }
 
@@ -766,9 +816,11 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
     }
 
     // GET/PUT /api/autostart — Windows-login autostart setting (HKCU Run value).
+    // The command line's --hidden flag follows the persisted startMinimized setting.
     if (std.mem.eql(u8, path, "/api/autostart")) {
+        const hidden = if (hub.settings) |s| s.snapshot().start_minimized else true;
         if (method == .GET) {
-            const resp_body = autostart.statusJson(alloc) catch |e|
+            const resp_body = autostart.statusJsonWith(alloc, hidden) catch |e|
                 return jsonError(alloc, .internal_server_error, @errorName(e));
             return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
         } else if (method == .PUT) {
@@ -780,12 +832,65 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
                 .bool => |b| b,
                 else => return jsonError(alloc, .bad_request, "enabled must be a boolean"),
             };
-            const resp_body = autostart.setEnabled(alloc, enabled) catch |e|
+            const resp_body = autostart.setEnabledWith(alloc, enabled, hidden) catch |e|
                 return jsonError(alloc, .internal_server_error, @errorName(e));
             return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
         } else {
             return jsonError(alloc, .method_not_allowed, "method not allowed");
         }
+    }
+
+    // GET/PUT /api/settings — persisted hub settings (settings.json).
+    if (std.mem.eql(u8, path, "/api/settings")) {
+        const st = hub.settings orelse return jsonError(alloc, .internal_server_error, "settings unavailable");
+        if (method == .GET) {
+            const resp_body = st.statusJson(alloc) catch |e|
+                return jsonError(alloc, .internal_server_error, @errorName(e));
+            return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+        } else if (method == .PUT) {
+            if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+            const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+            const before = st.snapshot();
+            const after = st.updateJson(body) catch |e| switch (e) {
+                error.InvalidInput => return jsonError(alloc, .bad_request, "invalid settings"),
+                error.OutOfMemory => return jsonError(alloc, .internal_server_error, "OutOfMemory"),
+                error.Io => return jsonError(alloc, .internal_server_error, "Io"),
+            };
+            if (before.start_minimized != after.start_minimized) {
+                const enabled = autostart.isEnabled(alloc) catch |e|
+                    return jsonError(alloc, .internal_server_error, @errorName(e));
+                if (enabled) {
+                    const rewritten = autostart.setEnabledWith(alloc, true, after.start_minimized) catch |e|
+                        return jsonError(alloc, .internal_server_error, @errorName(e));
+                    _ = rewritten;
+                }
+            }
+            const resp_body = st.statusJson(alloc) catch |e|
+                return jsonError(alloc, .internal_server_error, @errorName(e));
+            return .{ .status = .ok, .content_type = "application/json", .body = resp_body };
+        } else {
+            return jsonError(alloc, .method_not_allowed, "method not allowed");
+        }
+    }
+
+    // POST /api/settings/open-data — open the data directory in Explorer.
+    // Test seam: non-empty POLS_NO_OPEN skips the Explorer spawn and still succeeds.
+    if (std.mem.eql(u8, path, "/api/settings/open-data")) {
+        if (method != .POST) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        if (!isJsonRequest(req)) return jsonError(alloc, .unsupported_media_type, "Content-Type must be application/json");
+        const body = req.readBodyAlloc(alloc, 1 << 20) catch |e| return jsonError(alloc, .bad_request, @errorName(e));
+        const trimmed = std.mem.trim(u8, body, " \t\r\n");
+        if (trimmed.len > 0) {
+            _ = parseJsonObject(alloc, trimmed) catch return jsonError(alloc, .bad_request, "invalid JSON object");
+        }
+        const skip_open = if (win.getEnvUtf8(alloc, "POLS_NO_OPEN")) |v| v.len > 0 else false;
+        if (!skip_open) {
+            const dir = if (hub.data_dir.len > 0) hub.data_dir else if (hub.settings) |s| s.dataDir() else "";
+            if (dir.len == 0 or !win.openFolderPath(dir)) {
+                return jsonError(alloc, .internal_server_error, "failed to open data folder");
+            }
+        }
+        return .{ .status = .ok, .content_type = "application/json", .body = "{\"opened\":true}\n" };
     }
 
     if (std.mem.startsWith(u8, path, "/api/runs/")) {
@@ -991,6 +1096,10 @@ pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
         win.eprint("cannot create data directory: {s}\n", .{@errorName(e)});
         return 1;
     };
+    const settings_ptr = settings.create(alloc, data_dir) catch |e| {
+        win.eprint("cannot load settings: {s}\n", .{@errorName(e)});
+        return 1;
+    };
     const address = parseAddr(addr) catch {
         win.eprint("invalid listen address: {s}\n", .{addr});
         return 1;
@@ -1027,13 +1136,13 @@ pub fn serve(alloc: std.mem.Allocator, args: []const []const u8) u8 {
         p.* = std.atomic.Value(bool).init(false);
         break :blk p;
     };
-    const hub = Hub{ .runs_dir = runs_dir, .supervisor = sup, .shutdown = shutdown_flag };
+    const hub = Hub{ .runs_dir = runs_dir, .supervisor = sup, .shutdown = shutdown_flag, .settings = settings_ptr, .data_dir = data_dir };
 
     var tray_handle: ?*tray.Tray = null;
     if (!no_tray) {
         if (sup) |s| {
             if (shutdown_flag) |flag| {
-                tray_handle = tray.start(alloc, .{ .port = listen_port, .supervisor = s, .shutdown = flag });
+                tray_handle = tray.start(alloc, .{ .port = listen_port, .supervisor = s, .shutdown = flag, .settings = settings_ptr });
                 if (tray_handle != null) {
                     logInfo("tray icon active (use --no-tray to disable)", .{});
                 } else {

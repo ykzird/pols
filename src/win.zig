@@ -196,6 +196,8 @@ extern "kernel32" fn GetConsoleWindow() callconv(.winapi) ?HANDLE;
 extern "kernel32" fn SetEnvironmentVariableW(lpName: [*:0]const u16, lpValue: ?[*:0]const u16) callconv(.winapi) BOOL;
 extern "user32" fn ShowWindow(hWnd: ?HANDLE, nCmdShow: c_int) callconv(.winapi) BOOL;
 
+extern "shell32" fn ShellExecuteW(hwnd: ?*anyopaque, lpOperation: ?[*:0]const u16, lpFile: [*:0]const u16, lpParameters: ?[*:0]const u16, lpDirectory: ?[*:0]const u16, nShowCmd: i32) callconv(.winapi) ?*anyopaque;
+
 extern "advapi32" fn RegOpenKeyExW(hKey: HKEY, lpSubKey: [*:0]const u16, ulOptions: u32, samDesired: u32, phkResult: *HKEY) callconv(.winapi) i32;
 extern "advapi32" fn RegCreateKeyExW(hKey: HKEY, lpSubKey: [*:0]const u16, Reserved: u32, lpClass: ?[*:0]u16, dwOptions: u32, samDesired: u32, lpSecurityAttributes: ?*anyopaque, phkResult: *HKEY, lpdwDisposition: ?*u32) callconv(.winapi) i32;
 extern "advapi32" fn RegQueryValueExW(hKey: HKEY, lpValueName: [*:0]const u16, lpReserved: ?*u32, lpType: ?*u32, lpData: ?*anyopaque, lpcbData: ?*u32) callconv(.winapi) i32;
@@ -628,6 +630,17 @@ pub fn selfExePath(allocator: std.mem.Allocator) ?[]u8 {
 pub fn hideConsoleWindow() void {
     const SW_HIDE: c_int = 0;
     if (GetConsoleWindow()) |h| _ = ShowWindow(h, SW_HIDE);
+}
+
+/// Open a folder in Explorer via ShellExecuteW ("explore"). Returns false on failure.
+pub fn openFolderPath(path: []const u8) bool {
+    if (path.len == 0) return false;
+    const w = std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, path) catch return false;
+    defer std.heap.page_allocator.free(w);
+    const verb = std.unicode.utf8ToUtf16LeStringLiteral("explore");
+    const SW_SHOWNORMAL: i32 = 1;
+    const res = ShellExecuteW(null, verb.ptr, w.ptr, null, null, SW_SHOWNORMAL);
+    return @intFromPtr(res) > 32;
 }
 
 /// Set (or with `null`, remove) a process environment variable.

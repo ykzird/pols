@@ -351,6 +351,13 @@ async function getRuns(hub) {
   return r.json.runs;
 }
 
+function assertTrackedRunMetadata(run, gameId, exeName, label) {
+  assert(run.gameId === gameId, `${label} gameId: expected ${gameId}, got ${JSON.stringify(run.gameId)}`);
+  const expectedExe = path.win32.basename(String(exeName).replace(/\//g, '\\')).toLowerCase();
+  const actualExe = path.win32.basename(String(run.gameExe || '').replace(/\//g, '\\')).toLowerCase();
+  assert(actualExe === expectedExe, `${label} gameExe: expected ${expectedExe}, got ${JSON.stringify(run.gameExe)}`);
+}
+
 async function addGameViaApi(hub, label, exeName, headers) {
   const payload = { exe: exeName };
   if (label !== undefined && label !== null) payload.label = label;
@@ -377,6 +384,7 @@ test('UI routes: /games served with no-store, dashboard links to games, method g
   assert(String(dash.headers['content-type'] || '').includes('text/html'), 'GET / content-type');
   assert(dash.text.includes('Pols Hub'), 'dashboard body missing brand');
   assert(dash.text.includes('href="/games"'), 'dashboard header missing Games link');
+  assert(dash.text.includes('href="/library"'), 'dashboard header missing Library link');
 
   for (const gp of ['/games', '/games/']) {
     const g = await httpReq(hub.port, 'GET', gp);
@@ -384,6 +392,7 @@ test('UI routes: /games served with no-store, dashboard links to games, method g
     assert(String(g.headers['content-type'] || '').startsWith('text/html'), `GET ${gp} content-type: ${g.headers['content-type']}`);
     assert(String(g.headers['cache-control'] || '').includes('no-store'), `GET ${gp} missing no-store cache-control`);
     assert(g.text.includes('Auto-tracked games'), `GET ${gp} missing heading`);
+    assert(g.text.includes('href="/library"'), `GET ${gp} missing Library link`);
     assert(g.text.includes('Scan installed games'), `GET ${gp} missing scan button`);
     assert(g.text.includes('Add game'), `GET ${gp} missing add game button`);
     assert(g.text.includes('Start with Windows'), `GET ${gp} missing autostart control`);
@@ -762,6 +771,7 @@ test('Manual record now: tracked and ad-hoc starts, active conflict, validation 
     assert(active.pid > 0, `tracked recorder pid: ${active.pid}`);
     const trackedRun = await finishAndFindRun('Pols Manual Start');
     assert(trackedRun.source === 'pols', `tracked run source: ${trackedRun.source}`);
+    assertTrackedRunMetadata(trackedRun, tracked.game.id, tracked.game.exe, 'manual tracked run');
   } finally {
     await killChild(trackedProc);
   }
@@ -778,6 +788,10 @@ test('Manual record now: tracked and ad-hoc starts, active conflict, validation 
       String(adhoc.json.exe).toLowerCase() === 'polsadhoc.exe', `ad-hoc status: ${JSON.stringify(adhoc.json)}`);
     const run = await finishAndFindRun('Pols Ad Hoc Start');
     assert(run.source === 'pols', `ad-hoc run source: ${run.source}`);
+    assert(run.gameId === undefined || run.gameId === null,
+      `ad-hoc run should omit gameId: ${JSON.stringify(run)}`);
+    assert(path.win32.basename(String(run.gameExe || '').replace(/\//g, '\\')).toLowerCase() === 'polsadhoc.exe',
+      `ad-hoc gameExe should be normalized basename: ${JSON.stringify(run.gameExe)}`);
   } finally {
     await killChild(adhocProc);
   }
@@ -895,6 +909,7 @@ test('Auto start: launching a tracked game starts recording, Stop finalizes and 
     assert(run.sampleCount > 0, `run sampleCount: ${run.sampleCount}`);
     assert(run.durationMs >= 0, `run durationMs: ${run.durationMs}`);
     assert(run.source === 'pols', `run source: ${run.source}`);
+    assertTrackedRunMetadata(run, gameId, 'PolsTestGame.exe', 'auto-start run');
 
     const raw = await httpReq(hub.port, 'GET', `/api/runs/${encodeURIComponent(run.id)}/pols`);
     assert(raw.status === 200, `run download status ${raw.status}`);
@@ -943,6 +958,7 @@ test('Auto stop: killing the tracked game stops recording and uploads the run', 
   }, 8000, 150, 'uploaded run for Pols Auto Stop Game');
   assert(run.sampleCount > 0, `auto-stop run sampleCount: ${run.sampleCount}`);
   assert(run.source === 'pols', `auto-stop run source: ${run.source}`);
+  assertTrackedRunMetadata(run, gameId, 'PolsStopGame.exe', 'auto-stop run');
   const raw = await httpReq(hub.port, 'GET', `/api/runs/${encodeURIComponent(run.id)}/pols`);
   assert(raw.status === 200 && raw.raw.length > 20, 'auto-stop run not downloadable');
   await sleep(500);

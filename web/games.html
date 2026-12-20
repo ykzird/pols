@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="256x256" href="/icon.png">
 <title>Pols Hub — Auto-tracked games</title>
 <style>
 :root{--bg:#080a0f;--panel:#10141d;--panel2:#151a25;--line:#232a38;--text:#e8edf7;--muted:#8290a8;--accent:#ff5c4d;--accent2:#5ec8ff;--chip:#1a2130;--ok:#34d399;--warn:#fbbf24;--err:#fb7185}
@@ -16,10 +17,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid rgba(
 header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--line);background:rgba(8,10,15,.86);backdrop-filter:blur(10px);position:sticky;top:0;z-index:5}
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;padding:4px 10px 4px 4px;margin:-4px 0;border-radius:10px;transition:.15s;min-width:0}
 .brand:hover{background:rgba(255,255,255,.035);text-decoration:none}
-.brand:hover .logo{transform:scale(1.06);box-shadow:0 0 24px rgba(255,92,77,.65)}
+.brand:hover .wordmark{filter:brightness(1.12)}
 .brand:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
-.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#ff9d4d);box-shadow:0 0 18px rgba(255,92,77,.45);display:grid;place-items:center;font-weight:700;color:#160604;transition:.15s;flex:none}
-.brand h1{font-size:18px;margin:0;font-weight:650;white-space:nowrap}
+.wordmark{display:block;height:30px;width:auto;flex:none;transition:filter .15s}
 .brand small{display:block;color:var(--muted);font-weight:400;font-size:11px;white-space:nowrap}
 header .sp{flex:1}
 .nav{display:flex;align-items:center;gap:8px}
@@ -125,11 +125,12 @@ main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
 <body>
 <header>
   <a class="brand" href="/" title="Pols Hub — home" aria-label="Pols Hub home">
-    <div class="logo">P</div>
-    <div><h1>Pols Hub</h1><small>auto-tracked games &amp; automatic recording</small></div>
+    <img class="wordmark" src="/wordmark.png" alt="Pols Hub">
+    <small>auto-tracked games &amp; automatic recording</small>
   </a>
   <div class="sp"></div>
   <nav class="nav" aria-label="Hub sections">
+    <a class="btn navlink" href="/library">Library</a>
     <a class="btn navlink" href="/">Runs</a>
     <a class="btn navlink active" href="/games" aria-current="page">Games</a>
   </nav>
