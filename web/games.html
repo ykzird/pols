@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=">
+<title>Pols Hub — Auto-tracked games</title>
+<style>
+:root{--bg:#080a0f;--panel:#10141d;--panel2:#151a25;--line:#232a38;--text:#e8edf7;--muted:#8290a8;--accent:#ff5c4d;--accent2:#5ec8ff;--chip:#1a2130;--ok:#34d399;--warn:#fbbf24;--err:#fb7185}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',Inter,ui-sans-serif,system-ui,-apple-system,Arial,sans-serif;min-height:100vh}
+body{background:radial-gradient(1000px 380px at 8% -14%,rgba(255,92,77,.12),transparent 60%),radial-gradient(850px 340px at 100% -14%,rgba(94,200,255,.08),transparent 55%),var(--bg);background-attachment:fixed}
+a{color:var(--accent2);text-decoration:none}
+a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--line);background:rgba(8,10,15,.86);backdrop-filter:blur(10px);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;padding:4px 10px 4px 4px;margin:-4px 0;border-radius:10px;transition:.15s;min-width:0}
+.brand:hover{background:rgba(255,255,255,.035);text-decoration:none}
+.brand:hover .logo{transform:scale(1.06);box-shadow:0 0 24px rgba(255,92,77,.65)}
+.brand:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#ff9d4d);box-shadow:0 0 18px rgba(255,92,77,.45);display:grid;place-items:center;font-weight:700;color:#160604;transition:.15s;flex:none}
+.brand h1{font-size:18px;margin:0;font-weight:650;white-space:nowrap}
+.brand small{display:block;color:var(--muted);font-weight:400;font-size:11px;white-space:nowrap}
+header .sp{flex:1}
+.nav{display:flex;align-items:center;gap:8px}
+.btn{appearance:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:8px;font:inherit;font-size:12px;cursor:pointer;transition:.15s;text-decoration:none;white-space:nowrap}
+.btn:hover{border-color:#3d4a61;background:#1b2231;text-decoration:none}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn:disabled:hover{border-color:var(--line);background:var(--panel2)}
+.btn.primary{border-color:rgba(255,92,77,.45);background:rgba(255,92,77,.12);color:#ffe9e6}
+.btn.primary:hover{border-color:rgba(255,92,77,.7);background:rgba(255,92,77,.2)}
+.navlink.active{border-color:rgba(255,92,77,.55);background:rgba(255,92,77,.12);color:#ffe9e6}
+main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace}
+
+/* active recording panel */
+.recpanel{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:14px 16px;margin:0 0 22px;transition:border-color .2s ease,box-shadow .2s ease}
+.recpanel[data-state="recording"]{border-color:rgba(255,92,77,.45);box-shadow:0 0 0 3px rgba(255,92,77,.06)}
+.recpanel[data-state="stopping"]{border-color:rgba(251,191,36,.45)}
+.rechead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.recstate{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;letter-spacing:.2px}
+.dot{width:9px;height:9px;border-radius:50%;background:#4a566d;flex:none}
+.dot.on{background:var(--accent);box-shadow:0 0 0 4px rgba(255,92,77,.16);animation:pulse 1.6s ease-in-out infinite}
+.dot.stopping{background:var(--warn);box-shadow:0 0 0 4px rgba(251,191,36,.14)}
+.dot.unknown{background:#63718a}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.stopbtn{border-color:rgba(251,113,133,.45);color:#ffd5da}
+.stopbtn:hover:not(:disabled){border-color:rgba(251,113,133,.75);background:rgba(251,113,133,.12)}
+.recbody{margin-top:12px}
+.recidle{font-size:12.5px;color:var(--muted);line-height:1.45}
+.recgame{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;font-size:15px;font-weight:650;color:#f1f5fd}
+.recgame .mono{font-size:11.5px;font-weight:400;color:#9fb0c9}
+.recmeta{display:flex;gap:22px;flex-wrap:wrap;margin:10px 0 0}
+.recmeta div{display:flex;flex-direction:column;gap:2px}
+.recmeta dt{font-size:10px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600}
+.recmeta dd{margin:0;font-size:12.5px;color:#d7e0ef;font-variant-numeric:tabular-nums}
+.reclast{margin-top:12px;padding-top:10px;border-top:1px solid rgba(35,42,56,.7);font-size:11.5px;color:#93a0b8;line-height:1.45;overflow-wrap:anywhere}
+
+/* games toolbar + manual add */
+.toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 12px}
+.toolbar h2{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:0;font-weight:600;display:flex;align-items:center;gap:8px}
+.count{font-size:11px;color:#93a0b8;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 8px;letter-spacing:0;font-weight:500;font-variant-numeric:tabular-nums}
+.toolbar-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.addform{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px;margin:0 0 16px}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0;flex:0 1 220px}
+.field.grow{flex:1 1 280px}
+.field label{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600}
+.field label .opt{text-transform:none;letter-spacing:0;font-weight:400;color:#63718a}
+.field input{width:100%;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:12.5px}
+.field input::placeholder{color:#5f6c83}
+.field input:hover{border-color:#3d4a61}
+.field input:focus{border-color:rgba(255,92,77,.6);outline:none;box-shadow:0 0 0 3px rgba(255,92,77,.1)}
+.addform .btn{height:34px}
+
+.notice{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--panel);border-radius:8px;padding:11px 14px;font-size:12.5px;color:#dbe3f1;margin:0 0 16px;line-height:1.45}
+.notice.error{border-left-color:var(--err);color:#ffd5da}
+.notice.info{border-left-color:var(--accent2);color:#d7effc}
+
+/* games table */
+.tablewrap{overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
+.games-table{width:100%;border-collapse:collapse;min-width:640px;font-size:12.5px}
+.games-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600;text-align:left;padding:10px 10px;border-bottom:1px solid var(--line);white-space:nowrap;background:transparent}
+.games-table th.col-enabled{width:74px}
+.games-table td{padding:11px 10px;border-bottom:1px solid rgba(35,42,56,.62);color:#d7e0ef;vertical-align:middle}
+.games-table tbody tr:last-child td{border-bottom:0}
+.games-table tbody tr{transition:background .12s ease}
+.games-table tbody tr:hover{background:rgba(255,255,255,.032)}
+.games-table tbody tr.active{background:rgba(255,92,77,.07);box-shadow:inset 3px 0 0 var(--accent)}
+.games-table tbody tr.active:hover{background:rgba(255,92,77,.1)}
+.enablechk{width:16px;height:16px;margin:0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}
+.enablechk:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px;border-radius:3px}
+.enablechk:disabled{opacity:.45;cursor:not-allowed}
+.gamelabel{display:flex;align-items:center;gap:8px;font-weight:600;color:#f1f5fd;min-width:0;overflow-wrap:anywhere}
+.gameid{font-size:10.5px;color:#65728a;margin-top:2px;font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;overflow-wrap:anywhere}
+.exe{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;font-size:11.5px;color:#c7d2e5;overflow-wrap:anywhere;word-break:break-word}
+.recpill{font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid rgba(255,92,77,.45);background:rgba(255,92,77,.12);color:#ffb0a6;white-space:nowrap;line-height:1.5}
+.badge{display:inline-block;font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:#c7d2e5;white-space:nowrap;line-height:1.5}
+.badge.src-steam{border-color:rgba(94,200,255,.42);color:#a9e0ff;background:rgba(94,200,255,.08)}
+.badge.src-epic{border-color:rgba(167,139,250,.42);color:#d7c8ff;background:rgba(167,139,250,.09)}
+.badge.src-manual{border-color:rgba(255,92,77,.36);color:#ffb0a6;background:rgba(255,92,77,.08)}
+.games-table .actions{text-align:right;width:80px}
+.games-table .del{appearance:none;border:0;background:transparent;color:#6f7c92;cursor:pointer;padding:4px 6px;border-radius:6px;font:inherit;font-size:11px}
+.games-table .del:hover{color:var(--err);background:rgba(251,113,133,.08)}
+.games-table .del:focus-visible{outline:2px solid rgba(251,113,133,.65);outline-offset:1px}
+.empty{color:var(--muted);font-size:13px;padding:34px 16px;text-align:center;line-height:1.5}
+.empty code{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;font-size:12px;background:var(--chip);border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#e8edf7}
+.toast{position:fixed;bottom:18px;right:18px;background:#151b27;border:1px solid #334056;border-radius:10px;padding:10px 14px;font-size:12px;display:none;z-index:20;max-width:420px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
+@media(max-width:720px){
+  main{padding:14px 14px 48px}
+  header{padding:12px 14px}
+  .brand small{display:none}
+  .addform .btn{width:100%;justify-content:center}
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/" title="Pols Hub — home" aria-label="Pols Hub home">
+    <div class="logo">P</div>
+    <div><h1>Pols Hub</h1><small>auto-tracked games &amp; automatic recording</small></div>
+  </a>
+  <div class="sp"></div>
+  <nav class="nav" aria-label="Hub sections">
+    <a class="btn navlink" href="/">Runs</a>
+    <a class="btn navlink active" href="/games" aria-current="page">Games</a>
+  </nav>
+</header>
+<main>
+  <section class="recpanel" id="recPanel" aria-label="Active recording">
+    <div class="rechead">
+      <div class="recstate"><span class="dot unknown" id="recDot" aria-hidden="true"></span><span id="recState" role="status" aria-live="polite">Checking…</span></div>
+      <button type="button" class="btn stopbtn" id="stopBtn" disabled>Stop recording</button>
+    </div>
+    <div class="recbody">
+      <div class="recidle" id="recIdle">Checking recording status…</div>
+      <div class="recactive" id="recActive" hidden>
+        <div class="recgame"><span id="recLabel"></span><span class="mono" id="recExe"></span></div>
+        <dl class="recmeta">
+          <div><dt>Started</dt><dd id="recStarted">—</dd></div>
+          <div><dt>Elapsed</dt><dd id="recElapsed">—</dd></div>
+          <div><dt>PID</dt><dd id="recPid">—</dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="reclast" id="recLast" hidden></div>
+  </section>
+
+  <div class="toolbar">
+    <h2>Auto-tracked games <span class="count" id="gameCount" aria-live="polite">…</span></h2>
+    <div class="toolbar-actions">
+      <button type="button" class="btn primary" id="scanBtn" title="Search installed Steam and Epic games">Scan installed games</button>
+      <button type="button" class="btn" id="refreshBtn">Refresh</button>
+    </div>
+  </div>
+
+  <form class="addform" id="addForm" autocomplete="off">
+    <div class="field">
+      <label for="addLabel">Label <span class="opt">(optional)</span></label>
+      <input type="text" id="addLabel" name="label" maxlength="120" placeholder="My Game" spellcheck="false">
+    </div>
+    <div class="field grow">
+      <label for="addExe">Executable</label>
+      <input type="text" id="addExe" name="exe" required placeholder="Game.exe" spellcheck="false" autocapitalize="off">
+    </div>
+    <button type="submit" class="btn primary" id="addBtn">Add game</button>
+  </form>
+
+  <div class="notice error" id="loadError" role="alert" hidden></div>
+  <div class="notice info" id="loading" role="status" aria-live="polite" hidden>Loading games…</div>
+
+  <div class="tablewrap" id="tableWrap" hidden>
+    <table class="games-table" id="gamesTable">
+      <caption class="sr-only">Auto-tracked games</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="col-enabled">Enabled</th>
+          <th scope="col">Game</th>
+          <th scope="col">Executable</th>
+          <th scope="col">Source</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody id="gamesBody"></tbody>
+    </table>
+  </div>
+  <div class="empty" id="empty" hidden>No games tracked yet. Add a game above (for example <code>Game.exe</code>) or use <b>Scan installed games</b> to find Steam and Epic installations.</div>
+</main>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+const $ = id => document.getElementById(id);
+const toast = msg => { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3800); };
+const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SOURCE_LABEL = { steam: 'Steam', epic: 'Epic', manual: 'Manual' };
+const fmtWhen = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }); };
+const fmtElapsed = ms => { ms = Math.max(0, +ms || 0); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); };
+
+let games = [];
+let gamesLoaded = false;
+let loadingGames = false;
+let loadError = '';
+let lastStatus = null;
+let statusChecked = false;
+let statusInFlight = false;
+let stopInFlight = false;
+
+async function api(url, opts = {}) {
+  const init = { cache: 'no-store', ...opts };
+  let resp;
+  try {
+    resp = await fetch(url, init);
+  } catch (e) {
+    throw new Error('Cannot reach hub: ' + (e && e.message ? e.message : String(e)));
+  }
+  const text = await resp.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!resp.ok) throw new Error((data && data.error) || ('Request failed (HTTP ' + resp.status + ')'));
+  return data;
+}
+const postJson = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
+const patchJson = (url, body) => api(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
+
+function sourceBadge(source) {
+  const key = String(source || 'manual').toLowerCase();
+  const label = SOURCE_LABEL[key] || source || 'Manual';
+  const cls = key === 'steam' || key === 'epic' || key === 'manual' ? key : 'manual';
+  return '<span class="badge src-' + cls + '">' + escapeHtml(label) + '</span>';
+}
+
+function renderGames() {
+  $('loading').hidden = !(loadingGames && !gamesLoaded);
+  const errEl = $('loadError');
+  errEl.hidden = !loadError;
+  errEl.textContent = loadError ? ('Could not load games: ' + loadError) : '';
+  $('gameCount').textContent = gamesLoaded ? String(games.length) : '…';
+  const body = $('gamesBody');
+  body.innerHTML = '';
+  const showTable = gamesLoaded && games.length > 0;
+  $('tableWrap').hidden = !showTable;
+  $('empty').hidden = !(gamesLoaded && !loadError && games.length === 0);
+  if (!showTable) return;
+  games.forEach(g => {
+    const tr = document.createElement('tr');
+    tr.dataset.id = g.id;
+    const label = g.label || g.id;
+    const idAttr = escapeHtml(g.id);
+    tr.innerHTML =
+      '<td class="col-enabled"><input type="checkbox" class="enablechk" data-id="' + idAttr + '"' + (g.enabled ? ' checked' : '') +
+        ' aria-label="Enable auto-tracking for ' + escapeHtml(label) + '" title="' + (g.enabled ? 'Auto-record when launched' : 'Auto-tracking disabled') + '"></td>' +
+      '<td><div class="gamelabel"><span>' + escapeHtml(label) + '</span><span class="recpill" hidden>Recording</span></div>' +
+        '<div class="gameid">' + idAttr + '</div></td>' +
+      '<td><span class="exe">' + escapeHtml(g.exe) + '</span></td>' +
+      '<td>' + sourceBadge(g.source) + '</td>' +
+      '<td class="actions"><button type="button" class="del" data-id="' + idAttr + '" title="Stop tracking ' + escapeHtml(label) + '">Delete</button></td>';
+
+    const chk = tr.querySelector('.enablechk');
+    chk.addEventListener('change', async () => {
+      const desired = chk.checked;
+      chk.disabled = true;
+      try {
+        const res = await patchJson('/api/games/' + encodeURIComponent(g.id), { enabled: desired });
+        if (res && res.game) {
+          const idx = games.findIndex(x => x.id === g.id);
+          if (idx >= 0) games[idx] = res.game;
+        } else {
+          await loadGames();
+          return;
+        }
+        toast((desired ? 'Enabled ' : 'Disabled ') + label);
+        renderGames();
+      } catch (err) {
+        chk.checked = !desired;
+        chk.disabled = false;
+        toast('Update failed: ' + err.message);
+        loadGames();
+      }
+    });
+    tr.querySelector('.del').addEventListener('click', async () => {
+      if (!confirm('Stop tracking ' + label + '?')) return;
+      try {
+        await api('/api/games/' + encodeURIComponent(g.id), { method: 'DELETE' });
+        games = games.filter(x => x.id !== g.id);
+        renderGames();
+        toast('Removed ' + label);
+      } catch (err) {
+        toast('Delete failed: ' + err.message);
+        loadGames();
+      }
+    });
+    body.appendChild(tr);
+  });
+  syncActiveRows();
+}
+
+function syncActiveRows() {
+  const activeId = lastStatus && lastStatus.active ? lastStatus.gameId : null;
+  document.querySelectorAll('#gamesBody tr').forEach(tr => {
+    const on = !!(activeId && tr.dataset.id === activeId);
+    tr.classList.toggle('active', on);
+    const pill = tr.querySelector('.recpill');
+    if (pill) pill.hidden = !on;
+  });
+}
+
+async function loadGames() {
+  loadingGames = true;
+  renderGames();
+  try {
+    const data = await api('/api/games');
+    games = Array.isArray(data && data.games) ? data.games : [];
+    gamesLoaded = true;
+    loadError = '';
+  } catch (e) {
+    gamesLoaded = true;
+    loadError = e && e.message ? e.message : String(e);
+  } finally {
+    loadingGames = false;
+  }
+  renderGames();
+}
+
+function updateElapsed() {
+  const st = lastStatus;
+  if (!st || !st.active || !st.startedAt) return;
+  const t = Date.parse(st.startedAt);
+  $('recElapsed').textContent = isNaN(t) ? '—' : fmtElapsed(Date.now() - t);
+}
+
+function renderRecording() {
+  const st = lastStatus;
+  const checked = statusChecked;
+  const state = !checked ? 'checking' : (st ? String(st.state || (st.active ? 'recording' : 'idle')) : 'unknown');
+  const active = !!(st && st.active);
+  const panel = $('recPanel');
+  panel.dataset.state = state;
+  const dot = $('recDot');
+  dot.className = 'dot ' + (state === 'recording' ? 'on' : state === 'stopping' ? 'stopping' : state === 'idle' ? 'off' : 'unknown');
+  $('recState').textContent = state === 'recording' ? 'Recording' : state === 'stopping' ? 'Stopping…' : state === 'idle' ? 'Idle' : state === 'checking' ? 'Checking…' : 'Status unavailable';
+  $('stopBtn').disabled = !(active && !stopInFlight && state !== 'idle');
+  $('stopBtn').textContent = stopInFlight ? 'Stopping…' : 'Stop recording';
+
+  const showActive = active && state !== 'idle';
+  $('recActive').hidden = !showActive;
+  $('recIdle').hidden = showActive;
+  if (showActive) {
+    $('recLabel').textContent = st.label || st.gameId || 'Recording';
+    $('recExe').textContent = st.exe || '';
+    $('recExe').hidden = !st.exe;
+    $('recStarted').textContent = st.startedAt ? fmtWhen(st.startedAt) : '—';
+    $('recStarted').title = st.startedAt || '';
+    $('recPid').textContent = st.pid != null ? String(st.pid) : '—';
+    updateElapsed();
+  } else if (state === 'checking') {
+    $('recIdle').textContent = 'Checking recording status…';
+  } else if (state === 'idle') {
+    $('recIdle').textContent = 'No game recording right now. Enabled games start automatically when launched.';
+  } else {
+    $('recIdle').textContent = 'Cannot reach the hub recording status.';
+  }
+
+  const parts = [];
+  if (st && st.lastError) parts.push('Last error: ' + st.lastError);
+  if (st && st.lastFinishedAt) {
+    let s = 'Last finished: ' + fmtWhen(st.lastFinishedAt);
+    if (st.lastExitCode !== null && st.lastExitCode !== undefined) s += ' (exit code ' + st.lastExitCode + ')';
+    parts.push(s);
+  } else if (st && st.lastExitCode !== null && st.lastExitCode !== undefined) {
+    parts.push('Last exit code: ' + st.lastExitCode);
+  }
+  const last = $('recLast');
+  last.hidden = parts.length === 0;
+  last.textContent = parts.join(' · ');
+  syncActiveRows();
+}
+
+async function pollStatus() {
+  if (statusInFlight) return;
+  statusInFlight = true;
+  try {
+    const st = await api('/api/recording');
+    lastStatus = st && typeof st === 'object' ? st : null;
+  } catch (e) {
+    lastStatus = null;
+  } finally {
+    statusInFlight = false;
+    statusChecked = true;
+    renderRecording();
+  }
+}
+
+async function stopRecording() {
+  if (stopInFlight) return;
+  stopInFlight = true;
+  renderRecording();
+  try {
+    const st = await postJson('/api/recording/stop', {});
+    if (st && typeof st === 'object') lastStatus = st;
+    toast(st && st.active ? 'Stopping recording…' : 'Recording stopped');
+    await pollStatus();
+  } catch (e) {
+    toast('Stop failed: ' + e.message);
+  } finally {
+    stopInFlight = false;
+    renderRecording();
+  }
+}
+
+async function scanGames() {
+  const btn = $('scanBtn');
+  if (btn.disabled) return;
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Scanning…';
+  try {
+    const res = await postJson('/api/games/scan', {});
+    const scanned = Number(res && res.scanned) || 0;
+    const added = Number(res && res.added) || 0;
+    if (res && Array.isArray(res.games)) {
+      games = res.games;
+      gamesLoaded = true;
+      loadError = '';
+      renderGames();
+    } else {
+      await loadGames();
+    }
+    toast(scanned === 0 ? 'No installed Steam or Epic games found' : ('Scanned ' + scanned + ' game' + (scanned === 1 ? '' : 's') + ', added ' + added + ' new'));
+  } catch (e) {
+    toast('Scan failed: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
+  }
+}
+
+$('stopBtn').addEventListener('click', stopRecording);
+$('scanBtn').addEventListener('click', scanGames);
+$('refreshBtn').addEventListener('click', () => { loadGames(); pollStatus(); });
+$('addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const label = $('addLabel').value.trim();
+  const exe = $('addExe').value.trim();
+  if (!exe) {
+    toast('Enter an executable name, e.g. Game.exe');
+    $('addExe').focus();
+    return;
+  }
+  const btn = $('addBtn');
+  btn.disabled = true;
+  try {
+    const payload = label ? { label, exe } : { exe };
+    const res = await postJson('/api/games', payload);
+    if (res && res.game) {
+      const idx = games.findIndex(x => x.id === res.game.id);
+      if (idx >= 0) games[idx] = res.game; else games.push(res.game);
+      gamesLoaded = true;
+      loadError = '';
+      renderGames();
+    } else {
+      await loadGames();
+    }
+    const name = (res && res.game && (res.game.label || res.game.exe)) || exe;
+    toast((res && res.added === false ? 'Already tracked: ' : 'Added ') + name);
+    $('addLabel').value = '';
+    $('addExe').value = '';
+  } catch (err) {
+    toast('Add failed: ' + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+renderGames();
+renderRecording();
+loadGames();
+pollStatus();
+setInterval(pollStatus, 1500);
+setInterval(updateElapsed, 500);
+</script>
+</body>
+</html>

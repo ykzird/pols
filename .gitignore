@@ -7,6 +7,7 @@ zig-out/
 src/report.html
 src/index.html
 src/compare.html
+src/games.html
 
 *.obj
 *.log
