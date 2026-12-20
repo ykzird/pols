@@ -68,6 +68,7 @@ main{padding:16px 22px 46px;max-width:1560px;margin:0 auto}
 .tbtn:hover{color:#fff;background:rgba(255,255,255,.045);border-color:var(--line)}
 .tbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
 .tbtn.wide{font-size:11.5px}
+.tbtn[aria-pressed="true"]{color:#ffd6d1;background:rgba(255,92,77,.12);border-color:rgba(255,92,77,.5)}
 .tl-wrap{height:64px;width:100%}
 .tl-wrap canvas{width:100%;height:100%;display:block;touch-action:none;border-radius:4px}
 .tl-wrap canvas:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
@@ -194,6 +195,28 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
 .anthbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
 .an-table th.ansortable[aria-sort="ascending"] .anthbtn::after{content:" ↑";color:#ff9d92}
 .an-table th.ansortable[aria-sort="descending"] .anthbtn::after{content:" ↓";color:#ff9d92}
+/* anomaly feedback controls + status pills */
+.an-fb{display:flex;align-items:center;flex-wrap:wrap;gap:4px 5px;margin-top:7px;padding-top:6px;border-top:1px dashed rgba(35,42,56,.9)}
+.an-fb-label{font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;color:#7c8aa3;font-weight:600;margin-right:2px}
+.an-fbtn{appearance:none;font:inherit;font-size:10.5px;line-height:1.5;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:var(--chip);color:#a9b7cc;cursor:pointer;transition:.12s;white-space:nowrap;--fc:#5ec8ff}
+.an-fbtn:hover{color:#e8edf7;border-color:#3a465c}
+.an-fbtn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:1px}
+.an-fbtn[data-fb-status="correct"]{--fc:#4ade80}
+.an-fbtn[data-fb-status="false_positive"]{--fc:#fb7185}
+.an-fbtn[data-fb-status="wrong_type"]{--fc:#ffd166}
+.an-fbtn[aria-pressed="true"]{color:var(--fc);border-color:color-mix(in srgb,var(--fc) 55%,transparent);background:color-mix(in srgb,var(--fc) 12%,transparent)}
+.an-fbtn.an-fbclear{--fc:#8290a8;border-style:dashed;background:transparent}
+.an-fbtn.an-fbclear[disabled]{opacity:.4;cursor:default}
+.an-fbtn.an-fbclear:not([disabled]):hover{color:#e8edf7}
+.an-fbstate{font-size:10px;color:#66748c;margin-left:2px;white-space:nowrap}
+.an-fbbadge{display:inline-flex;align-items:center;font-size:9.5px;font-weight:650;line-height:1.55;letter-spacing:.2px;padding:0 6px;margin-left:6px;border-radius:999px;border:1px solid color-mix(in srgb,var(--fc,#8290a8) 45%,transparent);background:color-mix(in srgb,var(--fc,#8290a8) 11%,transparent);color:var(--fc,#8290a8);white-space:nowrap;vertical-align:1px}
+.an-fbbadge[data-status="correct"]{--fc:#4ade80}
+.an-fbbadge[data-status="false_positive"]{--fc:#fb7185}
+.an-fbbadge[data-status="wrong_type"]{--fc:#ffd166}
+.an-fbcount{font-size:10.5px;color:#93a2ba;white-space:nowrap;font-variant-numeric:tabular-nums}
+.an-fbcount b{color:#e8edf7;font-weight:600}
+button.btn.an-export[disabled]{opacity:.42;cursor:default}
+button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--panel2)}
 .tooltip .tameta{color:#b8c4d9;font-size:10.5px;margin:2px 0 3px;line-height:1.4}
 .tooltip .tae{color:#8fa0b9;font-size:10.5px;line-height:1.35;margin:0 0 3px;font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:640px){.cwrap{height:158px}main{padding:12px}.topbar{padding:10px 12px}.an-table .an-dur{display:none}.an-table th:nth-child(2){display:none}.an-filter-count{margin-left:0}}
@@ -224,6 +247,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         <button class="tbtn" id="tlOut" title="Zoom out" aria-label="Zoom timeline out">−</button>
         <button class="tbtn" id="tlIn" title="Zoom in" aria-label="Zoom timeline in">+</button>
         <button class="tbtn wide" id="tlReset" title="Reset timeline and all per-graph ranges">Reset all</button>
+        <button class="tbtn wide" id="anThresholds" type="button" aria-pressed="false" title="Overlay dotted baseline and dashed threshold guides for anomalies on charts">Thresholds</button>
       </div>
     </div>
     <div class="tl-wrap"><canvas id="tlCanvas" tabindex="0" role="slider" aria-label="Global timeline window"></canvas></div>
@@ -244,6 +268,8 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         </div>
         <button class="btn an-export" id="anExportJson" type="button" title="Download the currently visible/filtered anomalies (events + episodes) as JSON">Export JSON</button>
         <button class="btn an-export" id="anExportCsv" type="button" title="Download the currently visible/filtered anomalies (events + episodes) as CSV">Export CSV</button>
+        <button class="btn an-export" id="anExportFeedback" type="button" disabled title="Download all feedback annotations for this run as JSON">Export feedback</button>
+        <span class="an-fbcount" id="anFeedbackCount" aria-live="polite"></span>
         <div class="an-counts" id="anCounts"></div>
       </div>
     </div>
@@ -482,6 +508,17 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       return smoothMs.has(key) ? smoothArr(key, src) : src;
     };
     const hasKey = key => virtArr.has(key) || colIdx[key] !== undefined;
+    const hasFiniteKey = key => {
+      const ci = colIdx[key];
+      if (ci === undefined) return false;
+      const a = S[ci];
+      for (let i = 0; i < N; i++) { const v = a[i]; if (v === v && isFinite(v)) return true; }
+      return false;
+    };
+    // Adrenalin imports carry sparse per-second stutter telemetry. When any of those
+    // columns actually has data, do not also detect stutter from frame_ms (which on
+    // Pols 20 Hz runs is just the reciprocal of fps) to avoid double-counting.
+    const sparseStutterData = ['frametime', 'micro_stutter', 'heavy_stutter'].some(hasFiniteKey);
 
     const medianRange = (arr, from, to) => {
       let n = 0;
@@ -576,9 +613,27 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         const sorted = vals.subarray(0, n).sort();
         const med = (n & 1) ? sorted[n >> 1] : (sorted[(n >> 1) - 1] + sorted[n >> 1]) / 2;
         base[k] = med;
-        for (let j = 0; j < n; j++) vals[j] = Math.abs(vals[j] - med);
-        const ad = vals.subarray(0, n).sort();
-        mad[k] = (n & 1) ? ad[n >> 1] : (ad[(n >> 1) - 1] + ad[n >> 1]) / 2;
+        // MAD from the already-sorted window without sorting deviations again: the two
+        // sides of the median yield ascending absolute-deviation lists that can be merged.
+        const half = n >> 1;
+        const odd = n & 1;
+        let iL = half - 1, iR = odd ? half + 1 : half;
+        let zeroPending = !!odd;
+        const k1 = (n - 1) >> 1, k2 = n >> 1;
+        let idx = 0, v1 = 0, v2 = 0;
+        while (idx <= k2) {
+          let dv;
+          if (zeroPending) { dv = 0; zeroPending = false; }
+          else if (iL >= 0 && iR < n) {
+            const dl = med - sorted[iL], dr = sorted[iR] - med;
+            if (dl <= dr) { dv = dl; iL--; } else { dv = dr; iR++; }
+          } else if (iL >= 0) { dv = med - sorted[iL]; iL--; }
+          else { dv = sorted[iR] - med; iR++; }
+          if (idx === k1) v1 = dv;
+          if (idx === k2) { v2 = dv; break; }
+          idx++;
+        }
+        mad[k] = odd ? v1 : (v1 + v2) / 2;
       }
       return { base, mad };
     }
@@ -633,6 +688,18 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(500, dt), requireGpuActive: true },
       { key: 'hotspot_delta', kind: 'spike', type: 'cooling_anomaly', activeFloor: 5, activeFrac: 0, absMin: 8, rel: 0.25, minDurMs: Math.max(500, dt), requireGpuActive: true }
     ];
+    if (!sparseStutterData && hasKey('frame_ms')) {
+      // Pols 20 Hz runs have only fps + frame_ms (reciprocals); detect brief frame-time
+      // hitches directly on frame_ms. 1 s block medians give a hitch-resistant baseline;
+      // require 3 flagged samples and a >=~100 ms span so isolated jitter is never an event.
+      // singlePass: a short hitch does not shift +/-20 s rolling medians, so skip re-baselining.
+      SIGNALS.push({
+        key: 'frame_ms', kind: 'spike', type: 'stutter',
+        activeFloor: 2, activeFrac: 0.15, absMin: 12, rel: 0.80,
+        minDurMs: Math.max(100, dt * 2.1), minFlagSamples: 3,
+        finiteBridgeMs: 0, nanBridgeMs: dt * 2.5, bracketFrac: 1.5, singlePass: true
+      });
+    }
     function colMeta(key) {
       if (virtMeta.has(key)) return virtMeta.get(key);
       const c = cols[colIdx[key]];
@@ -725,20 +792,26 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
           const v = arr[i];
           if (v === v && isFinite(v)) {
             // bridge a brief finite recovery (jittery FPS samples) within a few sample intervals
-            const lim = Math.min(BRIDGE_MS, dt * 4.01);
+            const lim = sig.finiteBridgeMs !== undefined ? sig.finiteBridgeMs : Math.min(BRIDGE_MS, dt * 4.01);
             let j = i + 1;
             while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && (T[j] - T[last]) <= lim) j++;
             if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= lim) { last = j; i = j + 1; continue; }
             break; // finite normal value ends the run
           }
+          const nanLim = sig.nanBridgeMs !== undefined ? sig.nanBridgeMs : BRIDGE_MS;
           let j = i + 1; while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && !(arr[j] === arr[j] && isFinite(arr[j]))) j++;
-          if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= BRIDGE_MS) { last = j; i = j + 1; continue; }
+          if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= nanLim) { last = j; i = j + 1; continue; }
           break;
         }
         const e = last;
         if (sessionOf[s] !== sessionOf[e]) continue;
         const runDur = (T[e] - T[s]) + dt;
         if (runDur < sig.minDurMs - 1e-6) continue;
+        if (sig.minFlagSamples) {
+          let flagN = 0;
+          for (let j = s; j <= e; j++) if (flag[j]) flagN++;
+          if (flagN < sig.minFlagSamples) continue;
+        }
         const sid = sessionOf[s];
         if (T[s] < T[sessStart[sid]] + EDGE_MS || T[e] > T[sessEnd[sid]] - EDGE_MS) continue;
         // report the actual extreme observed in the run even when detection used a smoothed series
@@ -796,6 +869,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       if (!bl) continue;
       const h1 = evaluateSignal(sig, bl);
       if (!h1.length) continue;
+      if (sig.singlePass) { for (const h of h1) hits.push(h); continue; }
       const mask = new Uint8Array(M);
       for (const h of h1) {
         const bIdx = blockOf[h.s], sid = blockSession[bIdx];
@@ -814,10 +888,58 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       }
     }
 
+    // A frame_ms spike that coincides with an already-detected sustained fps/GPU/CPU event is
+    // corroborating evidence for that event, not a second stutter event. Drop those frame_ms
+    // hits before clustering so existing event types, spans and metrics stay untouched; only
+    // hitches not explained by another primary signal (optionally alongside support-only
+    // metrics such as gpu_voltage/fps99) become standalone stutter events.
+    let finalHits = hits;
+    if (hits.some(h => h.key === 'frame_ms')) {
+      const blockers = hits.filter(h => h.key !== 'frame_ms' && !h.signal.supportOnly)
+        .sort((a, b) => a.start - b.start || a.end - b.end);
+      // Preset-independent guard: if smoothed fps is already sustained-depressed (balanced
+      // fps_drop threshold) around the hitch, the frame_ms hit belongs to that FPS drop even
+      // when a stricter preset's fps signal failed to fire; avoids strict-only extra stutters.
+      const fpsArr = hasKey('fps') ? getArr('fps') : null;
+      const fpsBl = hasKey('fps') ? getBaseline('fps', false) : null;
+      // +/-1.5 s context: genuine sustained FPS drops keep most of the context depressed,
+      // while a short stutter burst (<=1 s) only covers a minority of it.
+      const fpsCtx = Math.max(1, Math.round(1500 / dt));
+      const sustainedFpsDrop = (h) => {
+        if (!fpsArr || !fpsBl) return false;
+        const kx = blockOf[h.exIdx !== undefined ? h.exIdx : h.s];
+        const b = fpsBl.base[kx];
+        if (!(b === b && isFinite(b))) return false;
+        const loThr = b - Math.max(20, 0.33 * Math.abs(b));
+        const lo = Math.max(0, h.s - fpsCtx), hi = Math.min(N - 1, h.e + fpsCtx);
+        let tot = 0, low = 0;
+        for (let i = lo; i <= hi; i++) {
+          const v = fpsArr[i];
+          if (!(v === v && isFinite(v))) continue;
+          tot++;
+          if (v <= loThr) low++;
+        }
+        return tot >= 5 && low / tot >= 0.6;
+      };
+      const keptFm = [];
+      for (const h of hits) {
+        if (h.key !== 'frame_ms') { keptFm.push(h); continue; }
+        let blocked = sustainedFpsDrop(h);
+        if (!blocked) {
+          for (let bi = blockers.length - 1; bi >= 0; bi--) {
+            const b = blockers[bi];
+            if (b.end + MERGE_GAP_MS < h.start) break;
+            if (h.start <= b.end + MERGE_GAP_MS && h.end >= b.start - MERGE_GAP_MS) { blocked = true; break; }
+          }
+        }
+        if (!blocked) keptFm.push(h);
+      }
+      finalHits = keptFm;
+    }
     // merge correlated hits into events
-    hits.sort((a, b) => a.start - b.start || a.end - b.end);
+    finalHits.sort((a, b) => a.start - b.start || a.end - b.end);
     const clusters = [];
-    for (const h of hits) {
+    for (const h of finalHits) {
       let placed = false;
       for (let ci = clusters.length - 1; ci >= 0; ci--) {
         const c = clusters[ci];
@@ -838,7 +960,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     };
     const KEY_ORDER = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage', 'fps', 'fps99', 'frametime', 'frame_ms', 'micro_stutter', 'heavy_stutter', 'gpu_vram', 'cpu_usage', 'cpu_freq', 'cpu_temp', 'cpu_power', 'gpu_hotspot', 'gpu_temp', 'hotspot_delta', 'gpu_fan'];
     const CPU_KEYS = new Set(['cpu_freq', 'cpu_temp', 'cpu_power']);
-    const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter']);
+    const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter', 'frame_ms']);
     const THERMAL_KEYS = new Set(['gpu_hotspot', 'gpu_temp', 'hotspot_delta']);
     const GPU_PERF_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage']);
     const GPU_PRIMARY_DROP_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk']);
@@ -893,17 +1015,23 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       metas.sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key));
       const primaryMetas = metas.filter(m => !m.signal.supportOnly);
       const hasCpu = metas.some(m => CPU_KEYS.has(m.key));
-      const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key));
       const hasPerf = metas.some(m => !CPU_KEYS.has(m.key) && !STUTTER_KEYS.has(m.key) && !m.signal.supportOnly);
       const hasCooling = metas.some(m => m.key === 'hotspot_delta');
+      // frame_ms spikes are often corroborating evidence of a sustained fps/GPU drop rather
+      // than a new event class; ignore them for type election so existing fps_drop /
+      // gpu_*_drop / cpu_* events are not retyped when a frame_ms hit merges with them.
+      const primaryNoFm = primaryMetas.some(m => m.key === 'frame_ms')
+        ? primaryMetas.filter(m => m.key !== 'frame_ms') : primaryMetas;
+      const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key) && m.key !== 'frame_ms');
       let type;
-      if (primaryMetas.length >= 2) {
+      if (primaryNoFm.length >= 2) {
         if (hasCpu && !hasPerf && !hasStutter) type = metas.some(m => m.key === 'cpu_freq' || m.key === 'cpu_power') ? 'cpu_throttle' : 'cpu_thermal';
         else if (hasStutter && !hasPerf) type = 'stutter';
         else if (hasCooling && metas.every(m => THERMAL_KEYS.has(m.key))) type = 'cooling_anomaly';
         else type = 'perf_dip';
-      } else type = (primaryMetas[0] || metas[0]).type;
-      if (primaryMetas.length === 1 && marginalSingleGpuDrop(primaryMetas[0])) continue;
+      } else if (primaryNoFm.length === 1) type = primaryNoFm[0].type;
+      else type = (primaryMetas[0] || metas[0]).type;
+      if (primaryNoFm.length === 1 && marginalSingleGpuDrop(primaryNoFm[0])) continue;
       let start = c.start, end = c.end;
       for (const h of metas) { start = Math.min(start, h.start); end = Math.max(end, h.end); }
       const maxRel = Math.max.apply(null, metas.map(m => m.relDrop));
@@ -1512,6 +1640,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
   const uiFilter = { types: new Set(), severity: 'all', cause: 'all', minConfidence: 0, sort: 'time' };
   const expandedEpisodes = new Set();
   const expandedDetails = new Set();
+  let showThresholds = false; // optional baseline/threshold guide overlays on charts (#anThresholds)
   const viewOf = ch => ch.local || state.global;
 
   const lowerBound = t => { let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; } return lo; };
@@ -1823,6 +1952,49 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+
+    // optional anomaly baseline / threshold guide overlays (after grid + series, before markers)
+    if (showThresholds && ch.anomalies.length) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(mL, mT, plotW, plotH); ctx.clip();
+      const hasFocus = !!(state.focusedEvent || state.focusedEpisode);
+      const plotR = mL + plotW;
+      for (const ev of ch.anomalies) {
+        if (ev.end < a || ev.start > b) continue;
+        const es = Math.max(ev.start, a), ee = Math.min(ev.end, b);
+        let x0 = X(es), x1 = X(ee);
+        if (x1 - x0 < 3) { const c = (x0 + x1) / 2; x0 = c - 1.5; x1 = c + 1.5; }
+        x0 = clamp(x0, mL, plotR); x1 = clamp(x1, mL, plotR);
+        if (!(x1 > x0)) continue;
+        const focused = state.focusedEvent === ev || !!(state.focusedEpisode && state.focusedEpisode.children.indexOf(ev) >= 0);
+        const dimmed = hasFocus && !focused;
+        for (const m of ev.metrics) {
+          if (!m || (m.direction !== 'down' && m.direction !== 'up')) continue;
+          if (!isFinite(m.base) || !isFinite(m.thr) || !(m.thr > 0)) continue;
+          const keys = anMetricKeys(m);
+          if (!keys.some(k => ch.series.some(s => s.key === k && s.visible))) continue;
+          const yBase = Y(m.base);
+          const yThr = Y(m.direction === 'down' ? m.base - m.thr : m.base + m.thr);
+          if (!isFinite(yBase) || !isFinite(yThr)) continue;
+          // baseline: fine dotted line, low alpha
+          ctx.save();
+          ctx.globalAlpha = dimmed ? 0.35 : 1;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([2, 3]);
+          ctx.strokeStyle = rgba(ev.color, focused ? 0.62 : 0.42);
+          const yb = Math.round(yBase) + 0.5;
+          ctx.beginPath(); ctx.moveTo(x0, yb); ctx.lineTo(x1, yb); ctx.stroke();
+          // threshold boundary: longer dashes, slightly brighter
+          ctx.lineWidth = 1.15;
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = rgba(ev.color, focused ? 0.92 : 0.68);
+          const yt = Math.round(yThr) + 0.5;
+          ctx.beginPath(); ctx.moveTo(x0, yt); ctx.lineTo(x1, yt); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    }
 
     // anomaly markers at the extreme sample of each affected series
     if (ch.anomalies.length) {
@@ -2412,6 +2584,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       pill.appendChild(dot); pill.appendChild(document.createTextNode(label + ' ' + c[k]));
       counts.appendChild(pill);
     });
+    updateFeedbackCounts();
   }
   function renderTypeChips() {
     const types = $('anTypes');
@@ -2463,6 +2636,296 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     td.title = 'Cause: ' + label + ' · Confidence: ' + pct;
     return td;
   }
+  // ---------- anomaly feedback annotations (per-run, localStorage + in-memory fallback) ----------
+  const AN_FB_STATUSES = [
+    { id: 'correct', label: 'Correct' },
+    { id: 'false_positive', label: 'False positive' },
+    { id: 'wrong_type', label: 'Wrong type' }
+  ];
+  const AN_FB_STATUS_LABELS = { correct: 'Correct', false_positive: 'False positive', wrong_type: 'Wrong type' };
+  const anFbStatusLabel = s => AN_FB_STATUS_LABELS[s] || '';
+  const anFbStatusColor = s => s === 'correct' ? '#4ade80' : s === 'false_positive' ? '#fb7185' : s === 'wrong_type' ? '#ffd166' : '#8290a8';
+  const feedbackRunId = String(run.id || run.label || 'default');
+  const FEEDBACK_STORAGE_KEY = 'pols-feedback-v1:' + feedbackRunId;
+  let feedbackStore = null;
+  let feedbackStorageOk = true;
+
+  // Stable event signature across sensitivity presets (event ids renumber between presets).
+  function anFeedbackKey(ev) {
+    if (!ev) return '';
+    const metricKeys = [];
+    for (const m of (ev.metrics || [])) {
+      if (m && m.key !== undefined && m.key !== null) metricKeys.push(String(m.key));
+    }
+    metricKeys.sort();
+    const uniq = metricKeys.filter((k, i) => i === 0 || k !== metricKeys[i - 1]);
+    const start = isFinite(ev.start) ? Math.round(ev.start) : 0;
+    const end = isFinite(ev.end) ? Math.round(ev.end) : 0;
+    return String(ev.type || '') + '|' + start + '|' + end + '|' + uniq.join('+');
+  }
+  function emptyFeedbackStore() {
+    return { version: 1, runId: feedbackRunId, items: {} };
+  }
+  function sanitizeFeedbackStore(raw) {
+    const store = emptyFeedbackStore();
+    if (!raw || typeof raw !== 'object' || !raw.items || typeof raw.items !== 'object' || Array.isArray(raw.items)) return store;
+    for (const key of Object.keys(raw.items)) {
+      const it = raw.items[key];
+      if (!it || typeof it !== 'object' || !AN_FB_STATUS_LABELS[it.status]) continue;
+      const rec = Object.assign({}, it);
+      rec.status = it.status;
+      rec.updatedAt = typeof it.updatedAt === 'string' ? it.updatedAt : new Date(0).toISOString();
+      store.items[key] = rec;
+    }
+    return store;
+  }
+  function ensureFeedbackStore() {
+    if (feedbackStore) return feedbackStore;
+    let loaded = null;
+    try {
+      const ls = window.localStorage;
+      if (ls) {
+        const txt = ls.getItem(FEEDBACK_STORAGE_KEY);
+        if (txt) {
+          try { loaded = sanitizeFeedbackStore(JSON.parse(txt)); }
+          catch (parseErr) { loaded = null; }
+        }
+      }
+    } catch (err) {
+      feedbackStorageOk = false; // storage blocked (file://, privacy mode) -> in-memory only
+      loaded = null;
+    }
+    feedbackStore = loaded || emptyFeedbackStore();
+    return feedbackStore;
+  }
+  function saveFeedbackStore() {
+    if (!feedbackStore) return;
+    try {
+      const ls = window.localStorage;
+      if (ls) { ls.setItem(FEEDBACK_STORAGE_KEY, JSON.stringify(feedbackStore)); feedbackStorageOk = true; }
+    } catch (err) {
+      feedbackStorageOk = false; // keep working in memory even if persistence fails
+    }
+  }
+  function anFeedbackGet(ev) {
+    const key = anFeedbackKey(ev);
+    if (!key) return null;
+    const store = ensureFeedbackStore();
+    return store.items[key] || null;
+  }
+  function anFeedbackMeta(ev) {
+    return {
+      type: ev.type, title: ev.title, severity: ev.severity, color: ev.color,
+      start: ev.start, end: ev.end, duration: ev.dur,
+      cause: ev.cause, causeLabel: anCauseLabel(ev.cause),
+      confidence: ev.confidence, impact: ev.impact,
+      summary: ev.summary,
+      metrics: (ev.metrics || []).map(anExportMetric)
+    };
+  }
+  function anEpisodeIdFor(ev) {
+    if (!ev) return null;
+    if (ev.episodeId) return ev.episodeId;
+    for (const ep of anomalyEpisodes) {
+      if (ep.children && ep.children.indexOf(ev) >= 0) return ep.id;
+    }
+    return null;
+  }
+  function anFeedbackEventRecord(ev) {
+    return {
+      key: anFeedbackKey(ev),
+      eventId: ev.id !== undefined ? ev.id : null,
+      type: ev.type, title: ev.title, severity: ev.severity,
+      start: ev.start, end: ev.end, duration: ev.dur,
+      cause: ev.cause, causeLabel: anCauseLabel(ev.cause),
+      confidence: isFinite(ev.confidence) ? ev.confidence : null,
+      confidencePct: Math.round((isFinite(ev.confidence) ? ev.confidence : 0) * 100),
+      impact: isFinite(ev.impact) ? ev.impact : null,
+      summary: ev.summary,
+      episodeId: anEpisodeIdFor(ev),
+      metrics: (ev.metrics || []).map(anExportMetric)
+    };
+  }
+  function buildFeedbackExportPayload() {
+    const store = ensureFeedbackStore();
+    const liveByKey = new Map();
+    for (const ev of anomalyEvents) {
+      const k = anFeedbackKey(ev);
+      if (k && !liveByKey.has(k)) liveByKey.set(k, ev);
+    }
+    const byStatus = { correct: 0, false_positive: 0, wrong_type: 0 };
+    const entries = [];
+    let inCurrentPreset = 0;
+    for (const key of Object.keys(store.items)) {
+      const rec = store.items[key];
+      if (!rec) continue;
+      const live = liveByKey.get(key) || null;
+      if (live) inCurrentPreset++;
+      if (byStatus[rec.status] !== undefined) byStatus[rec.status]++;
+      let base;
+      if (live) {
+        base = anFeedbackEventRecord(live);
+        base.key = key;
+      } else {
+        const start = isFinite(rec.start) ? rec.start : null;
+        const end = isFinite(rec.end) ? rec.end : null;
+        const dur = isFinite(rec.duration) ? rec.duration : (start !== null && end !== null ? end - start : null);
+        base = {
+          key: key,
+          eventId: null,
+          type: rec.type || null,
+          title: rec.title || null,
+          severity: rec.severity || null,
+          start: start, end: end, duration: dur,
+          cause: rec.cause || null,
+          causeLabel: rec.causeLabel || anCauseLabel(rec.cause),
+          confidence: isFinite(rec.confidence) ? rec.confidence : null,
+          confidencePct: isFinite(rec.confidence) ? Math.round(rec.confidence * 100) : null,
+          impact: isFinite(rec.impact) ? rec.impact : null,
+          summary: rec.summary || null,
+          episodeId: null,
+          metrics: Array.isArray(rec.metrics) ? rec.metrics : []
+        };
+      }
+      const rs = base.start, re = base.end;
+      entries.push(Object.assign({
+        inCurrentPreset: !!live,
+        status: rec.status,
+        statusLabel: anFbStatusLabel(rec.status),
+        updatedAt: rec.updatedAt || null,
+        timeStart: (rs !== null && isFinite(rs)) ? '+' + fmtT(rs - T0, true) : null,
+        timeEnd: (re !== null && isFinite(re)) ? '+' + fmtT(re - T0, true) : null
+      }, base));
+    }
+    entries.sort((x, y) => {
+      const xs = (x.start === null || x.start === undefined) ? Infinity : x.start;
+      const ys = (y.start === null || y.start === undefined) ? Infinity : y.start;
+      return (xs - ys) || String(x.key).localeCompare(String(y.key)) || String(x.updatedAt || '').localeCompare(String(y.updatedAt || ''));
+    });
+    return {
+      format: 'pols-feedback',
+      version: 1,
+      run: { id: run.id || null, label: run.label || null, source: run.source || null },
+      exportedAt: new Date().toISOString(),
+      sensitivityPreset: sensitivityPreset,
+      statusLabels: Object.assign({}, AN_FB_STATUS_LABELS),
+      counts: { total: entries.length, inCurrentPreset: inCurrentPreset, byStatus: byStatus },
+      feedback: entries
+    };
+  }
+  function feedbackSummary() {
+    const store = ensureFeedbackStore();
+    const keys = Object.keys(store.items);
+    const present = new Set();
+    for (const ev of anomalyEvents) present.add(anFeedbackKey(ev));
+    let matched = 0;
+    for (const k of keys) if (present.has(k)) matched++;
+    return { total: keys.length, matched: matched };
+  }
+  function updateFeedbackCounts() {
+    const sum = feedbackSummary();
+    const cnt = $('anFeedbackCount');
+    if (cnt) {
+      cnt.innerHTML = '';
+      cnt.appendChild(document.createTextNode('Feedback '));
+      cnt.appendChild(el('b', '', String(sum.total)));
+      if (sum.total > sum.matched) cnt.appendChild(document.createTextNode(' · ' + (sum.total - sum.matched) + ' not in preset'));
+      cnt.title = sum.total
+        ? sum.total + ' stored in this browser · ' + sum.matched + ' match the current preset (' + sensitivityPreset + ')' + (feedbackStorageOk ? '' : ' · browser storage unavailable, kept in memory only')
+        : 'No feedback stored yet for this run' + (feedbackStorageOk ? '' : ' · browser storage unavailable, kept in memory only');
+    }
+    const btn = $('anExportFeedback');
+    if (btn) {
+      btn.disabled = sum.total === 0;
+      btn.title = sum.total
+        ? 'Download all ' + sum.total + ' feedback annotation' + (sum.total === 1 ? '' : 's') + ' for this run as JSON (includes events not in the current preset)'
+        : 'No feedback yet — open an event explanation (i) and mark it Correct, False positive or Wrong type';
+    }
+  }
+  function focusFeedbackButton(key, status) {
+    const list = $('anList'); if (!list) return;
+    const btns = list.querySelectorAll('.an-fbtn[data-fb-status]');
+    for (const b of btns) {
+      if (b.dataset.fbStatus === status && b.parentElement && b.parentElement.dataset.fbKey === key) {
+        try { b.focus({ preventScroll: true }); } catch (err) { try { b.focus(); } catch (e2) {} }
+        break;
+      }
+    }
+  }
+  function onFeedbackStatus(ev, status, focusStatus) {
+    if (!ev) return;
+    const key = anFeedbackKey(ev);
+    if (!key) return;
+    const store = ensureFeedbackStore();
+    const cur = store.items[key];
+    if (status === null || status === undefined || (cur && cur.status === status)) {
+      if (cur) delete store.items[key];
+    } else if (AN_FB_STATUS_LABELS[status]) {
+      store.items[key] = Object.assign({ status: status, updatedAt: new Date().toISOString() }, anFeedbackMeta(ev));
+    } else {
+      return;
+    }
+    saveFeedbackStore();
+    updateFeedbackCounts();
+    if (anTableReady) {
+      renderAnomalyTable();
+      if (focusStatus !== null && focusStatus !== undefined) focusFeedbackButton(key, focusStatus);
+    }
+  }
+  function buildFeedbackControls(ev) {
+    const key = anFeedbackKey(ev);
+    const cur = anFeedbackGet(ev);
+    const curStatus = cur ? cur.status : null;
+    const box = el('div', 'an-fb');
+    box.dataset.fbKey = key;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Feedback for ' + (ev.title || 'anomaly event') + (curStatus ? ' (currently ' + anFbStatusLabel(curStatus) + ')' : ''));
+    box.appendChild(el('span', 'an-fb-label', 'Feedback'));
+    AN_FB_STATUSES.forEach(st => {
+      const b = el('button', 'an-fbtn', st.label);
+      b.type = 'button';
+      b.dataset.fbStatus = st.id;
+      b.setAttribute('aria-pressed', curStatus === st.id ? 'true' : 'false');
+      b.title = curStatus === st.id ? 'Click again to clear "' + st.label + '"' : 'Mark this event as ' + st.label;
+      b.addEventListener('click', e => { e.stopPropagation(); onFeedbackStatus(ev, st.id, st.id); });
+      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+      box.appendChild(b);
+    });
+    const clear = el('button', 'an-fbtn an-fbclear', 'Clear');
+    clear.type = 'button';
+    clear.dataset.fbStatus = '';
+    clear.disabled = !curStatus;
+    clear.title = curStatus ? 'Clear feedback for this event' : 'No feedback to clear';
+    clear.addEventListener('click', e => { e.stopPropagation(); if (curStatus) onFeedbackStatus(ev, null, ''); });
+    clear.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); });
+    box.appendChild(clear);
+    const stateEl = el('span', 'an-fbstate');
+    stateEl.textContent = curStatus ? (feedbackStorageOk ? 'Saved locally' : 'In memory only') : '';
+    if (curStatus) stateEl.title = cur ? 'Last updated ' + (cur.updatedAt || '') : '';
+    box.appendChild(stateEl);
+    return box;
+  }
+  function buildFeedbackBadge(status, text, title) {
+    const b = el('span', 'an-fbbadge', text);
+    b.dataset.status = status || '';
+    b.style.setProperty('--fc', anFbStatusColor(status));
+    b.title = title || ('Feedback: ' + (anFbStatusLabel(status) || text));
+    return b;
+  }
+  function episodeFeedbackInfo(ep) {
+    if (!ep || !ep.children || !ep.children.length) return null;
+    const marked = [];
+    for (const c of ep.children) { const f = anFeedbackGet(c); if (f) marked.push({ ev: c, f: f }); }
+    if (!marked.length) return null;
+    const detail = marked.map(x => (x.ev.title || x.ev.type || 'event') + ': ' + anFbStatusLabel(x.f.status)).join(' · ');
+    const primaryF = anFeedbackGet(ep.primary || ep.children[0]);
+    if (primaryF) {
+      let text = anFbStatusLabel(primaryF.status);
+      if (marked.length > 1) text += ' +' + (marked.length - 1);
+      return { status: primaryF.status, text: text, title: 'Feedback — ' + detail };
+    }
+    return { status: marked[0].f.status, text: marked.length + ' feedback', title: 'Feedback — ' + detail };
+  }
   function makeInfoButton(rowKey, label) {
     const open = expandedDetails.has(rowKey);
     const b = el('button', 'an-info', 'i');
@@ -2484,6 +2947,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     wrap.appendChild(el('div', 'an-exp-head', 'Cause: ' + anCauseLabel(ev.cause) + ' · Confidence: ' + confPct + '% · Impact: ' + (ev.impact !== undefined ? ev.impact : '—') + '/100 · Severity: ' + sevLabel(ev.severity, ev.type)));
     wrap.appendChild(el('div', 'an-exp-sub', anFmtImpactTitle(ev)));
     (ev.metrics || []).forEach(m => wrap.appendChild(el('div', 'an-exp-metric', anMetricExplain(m))));
+    wrap.appendChild(buildFeedbackControls(ev));
     return wrap;
   }
   function buildEpisodeExplanation(ep) {
@@ -2494,6 +2958,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     wrap.appendChild(el('div', 'an-exp-sub', anFmtImpactTitle(ep) + ' · ' + anFmtDur(ep.dur) + ' span'));
     if (ep.count === 1) {
       (ep.children[0].metrics || []).forEach(m => wrap.appendChild(el('div', 'an-exp-metric', anMetricExplain(m))));
+      wrap.appendChild(buildFeedbackControls(ep.children[0]));
     } else {
       ep.children.slice().sort(cmpEvent).forEach(ev => {
         wrap.appendChild(el('div', 'an-exp-metric',
@@ -2505,7 +2970,9 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     return wrap;
   }
   function renderAnomalyTable() {
-    const list = $('anList'); list.innerHTML = '';
+    const list = $('anList');
+    const prevScroll = list.scrollTop;
+    list.innerHTML = '';
     anomalyRows = [];
     const fcount = $('anFilterCount');
     if (fcount) fcount.textContent = 'Showing ' + visibleEvents.length + ' of ' + anomalyEvents.length + ' events · ' + visibleEpisodes.length + ' of ' + anomalyEpisodes.length + ' episodes';
@@ -2513,10 +2980,12 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     if (filtersEl) filtersEl.hidden = !anomalyEvents.length;
     if (!anomalyEvents.length) {
       list.appendChild(el('div', 'an-empty', 'No anomalies detected — no isolated active-stretch drops or implausible samples passed the thresholds.'));
+      list.scrollTop = prevScroll;
       return;
     }
     if (!visibleEpisodes.length) {
       list.appendChild(el('div', 'an-empty', 'No events match the active filters. Adjust or clear the type/severity/cause/confidence filters.'));
+      list.scrollTop = prevScroll;
       return;
     }
     const table = el('table', 'an-table');
@@ -2572,6 +3041,8 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       if (ep.count > 1) tl.appendChild(el('span', 'an-epcount', ep.count + ' events'));
       tdType.appendChild(tl);
       tdType.appendChild(makeInfoButton(epKey, 'episode'));
+      const epFb = episodeFeedbackInfo(ep);
+      if (epFb) tdType.appendChild(buildFeedbackBadge(epFb.status, epFb.text, epFb.title));
       tr.appendChild(tdType);
       tr.appendChild(buildCauseCell(ep.causes.length ? ep.causes : [ep.cause], ep.confidence));
       const sigTd = el('td', 'an-signals', ep.count > 1 ? ep.summary + ' · +' + (ep.count - 1) + ' more' : ep.summary);
@@ -2605,6 +3076,8 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
           const csev = el('span', 'an-sev', sevLabel(ev.severity, ev.type)); csev.style.color = ev.color; ctl.appendChild(csev);
           ctdType.appendChild(ctl);
           ctdType.appendChild(makeInfoButton(evKey, 'event'));
+          const evFbRec = anFeedbackGet(ev);
+          if (evFbRec) ctdType.appendChild(buildFeedbackBadge(evFbRec.status, anFbStatusLabel(evFbRec.status), 'Feedback: ' + anFbStatusLabel(evFbRec.status) + (evFbRec.updatedAt ? ' (updated ' + evFbRec.updatedAt + ')' : '')));
           ctr.appendChild(ctdType);
           ctr.appendChild(buildCauseCell([ev.cause], ev.confidence));
           const csig = el('td', 'an-signals', ev.summary); csig.title = ev.summary; ctr.appendChild(csig);
@@ -2623,6 +3096,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     });
     table.appendChild(tbody);
     list.appendChild(table);
+    list.scrollTop = prevScroll;
     markFocusedRow();
   }
   function setAnSort(sort) {
@@ -2678,6 +3152,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     };
   }
   function anExportEvent(ev, epId) {
+    const fbRec = anFeedbackGet(ev);
     return {
       id: ev.id, episodeId: epId || ev.episodeId || null, type: ev.type, title: ev.title,
       severity: ev.severity, color: ev.color,
@@ -2688,6 +3163,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       impact: ev.impact, impactParts: ev.impactParts,
       sensitivityPreset: sensitivityPreset,
       summary: ev.summary,
+      feedback: fbRec ? fbRec.status : null,
       metrics: (ev.metrics || []).map(anExportMetric)
     };
   }
@@ -2761,7 +3237,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
   }
   function exportAnomaliesCsv() {
     const payload = buildExportPayload();
-    const head = ['sensitivityPreset', 'kind', 'id', 'parentEpisodeId', 'primaryType', 'eventIds', 'startMs', 'endMs', 'durationMs', 'timeStart', 'timeEnd', 'type', 'title', 'severity', 'cause', 'causeLabel', 'confidence', 'confidencePct', 'impact', 'impactBreakdown', 'eventCount', 'summary', 'metrics'];
+    const head = ['sensitivityPreset', 'kind', 'id', 'parentEpisodeId', 'primaryType', 'eventIds', 'startMs', 'endMs', 'durationMs', 'timeStart', 'timeEnd', 'type', 'title', 'severity', 'cause', 'causeLabel', 'confidence', 'confidencePct', 'impact', 'impactBreakdown', 'eventCount', 'summary', 'metrics', 'feedback'];
     const rows = [head];
     const p = payload.sensitivityPreset;
     for (const ep of payload.episodes) {
@@ -2769,20 +3245,32 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         p, 'episode', ep.id, '', ep.primaryType, ep.eventIds.join(';'),
         ep.start, ep.end, ep.dur, ep.timeStart, ep.timeEnd,
         ep.primaryType, ep.primaryTitle, ep.severity, ep.cause, ep.causeLabel,
-        ep.confidence, ep.confidencePct, ep.impact, anFmtImpactTitle(ep), ep.eventCount, ep.summary, metricsText(ep.metrics)
+        ep.confidence, ep.confidencePct, ep.impact, anFmtImpactTitle(ep), ep.eventCount, ep.summary, metricsText(ep.metrics), ''
       ]);
       for (const ev of ep.events) {
         rows.push([
           p, 'event', ev.id, ep.id, ev.type, ev.id,
           ev.start, ev.end, ev.dur, ev.timeStart, ev.timeEnd,
           ev.type, ev.title, ev.severity, ev.cause, ev.causeLabel,
-          ev.confidence, ev.confidencePct, ev.impact, anFmtImpactTitle(ev), 1, ev.summary, metricsText(ev.metrics)
+          ev.confidence, ev.confidencePct, ev.impact, anFmtImpactTitle(ev), 1, ev.summary, metricsText(ev.metrics), ev.feedback || ''
         ]);
       }
     }
     const csv = rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
     const name = String(run.id || 'pols-run').replace(/[^\w.-]+/g, '_') + '-anomalies-' + sensitivityPreset + '.csv';
     downloadTextFile(name, csv, 'text/csv;charset=utf-8');
+  }
+  function exportFeedbackJson() {
+    const payload = buildFeedbackExportPayload();
+    if (!payload.counts.total) { updateFeedbackCounts(); return; }
+    const name = String(run.id || 'pols-run').replace(/[^\w.-]+/g, '_') + '-feedback.json';
+    downloadTextFile(name, JSON.stringify(payload, null, 2), 'application/json');
+  }
+  function syncThresholdsButton() {
+    const btn = $('anThresholds');
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', showThresholds ? 'true' : 'false');
+    btn.title = (showThresholds ? 'Hide' : 'Show') + ' dotted baseline and dashed threshold guides for anomalies on charts';
   }
   function bindAnomalyControls() {
     document.querySelectorAll('#anPresets [data-preset]').forEach(btn => {
@@ -2794,6 +3282,14 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     $('anConf').addEventListener('change', e => { uiFilter.minConfidence = Number(e.target.value) || 0; onFiltersChanged(); });
     $('anExportJson').addEventListener('click', exportAnomaliesJson);
     $('anExportCsv').addEventListener('click', exportAnomaliesCsv);
+    $('anExportFeedback').addEventListener('click', exportFeedbackJson);
+    const thBtn = $('anThresholds');
+    if (thBtn) thBtn.addEventListener('click', () => {
+      showThresholds = !showThresholds;
+      syncThresholdsButton();
+      redrawAll();
+    });
+    syncThresholdsButton();
   }
 
   // ---------- init ----------

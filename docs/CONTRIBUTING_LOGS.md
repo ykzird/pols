@@ -51,6 +51,10 @@ to the main Pols repository or attached to ordinary issues.
   or bin size, and any unit conversions you noticed.
 - Synthetic/injected anomalies and normal baseline logs are both valuable for validation; see
   `tools/anomaly-check.mjs` for how recordings are evaluated locally.
+- Optional labels: open a report locally and mark events with the built-in **Correct** /
+  **False positive** / **Wrong type** feedback buttons, then use **Export feedback** to download
+  a `pols-feedback` JSON file. Feedback stays browser-local unless you choose to share it; pair it
+  with the sanitized `.pols` copy and avoid adding personal notes.
 
 ## What not to share
 

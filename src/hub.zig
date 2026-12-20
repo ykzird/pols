@@ -6,6 +6,21 @@ const format = @import("format.zig");
 const amd = @import("amd.zig");
 
 const index_html: []const u8 = @embedFile("index.html");
+const compare_html: []const u8 = @embedFile("compare.html");
+
+// Per-connection socket I/O timeout (matches the old Go hub's 10 s header timeout).
+// Detached handler threads otherwise block forever on idle/slow clients.
+const conn_io_timeout_ms: u32 = 10_000;
+
+fn setConnIoTimeouts(sock: std.posix.socket_t) void {
+    // WinSock SO_RCVTIMEO / SO_SNDTIMEO take a DWORD timeout in milliseconds.
+    // Best effort: if it fails, keep serving the connection as before.
+    const ws = std.os.windows.ws2_32;
+    const ms: u32 = conn_io_timeout_ms;
+    const val = std.mem.asBytes(&ms);
+    _ = ws.setsockopt(sock, ws.SOL.SOCKET, ws.SO.RCVTIMEO, val, @intCast(val.len));
+    _ = ws.setsockopt(sock, ws.SOL.SOCKET, ws.SO.SNDTIMEO, val, @intCast(val.len));
+}
 
 pub const Hub = struct {
     runs_dir: []const u8,
@@ -27,24 +42,191 @@ const Err = error{
     OutOfMemory,
 };
 
-fn respond(req: *http.Server.Request, r: Resp) void {
-    var headers: [4]http.Header = undefined;
-    var n: usize = 0;
-    headers[n] = .{ .name = "Content-Type", .value = r.content_type };
-    n += 1;
-    if (r.content_disposition) |cd| {
-        headers[n] = .{ .name = "Content-Disposition", .value = cd };
-        n += 1;
+// Minimal HTTP/1.1 transport for the hub. std.http.Server reads/writes via
+// std.net.Stream -> ReadFile/WriteFile on Windows, which ignores SO_RCVTIMEO and
+// cannot be interrupted once blocked (shutdown/closesocket from another thread
+// deadlock, CancelSynchronousIo just retries). Instead we call WinSock recv/send
+// directly, waiting for readiness with WSAPoll under the 10 s connection I/O
+// timeout, so an idle or partial client is dropped after ~10 s instead of
+// pinning a worker thread. Request parsing still uses std.http.HeadParser and
+// Head.parse; bodies (Content-Length and chunked) and responses are handled here.
+const HttpConn = struct {
+    stream: std.net.Stream,
+    read_buf: [16 * 1024]u8 = undefined,
+    read_len: usize = 0,
+    body_pos: usize = 0,
+    head: http.Server.Request.Head = undefined,
+
+    /// Waits for the socket to become readable/writable, bounded by the
+    /// connection I/O timeout. WSAPoll is used as the authoritative timeout:
+    /// on this toolchain blocking recv/ReadFile paths did not surface
+    /// SO_RCVTIMEO in practice, so we never block inside recv/send.
+    fn waitIo(self: *HttpConn, events: i16) !void {
+        const ws = std.os.windows.ws2_32;
+        var pfd = [1]ws.WSAPOLLFD{.{ .fd = self.stream.handle, .events = events, .revents = 0 }};
+        const rc = ws.WSAPoll(&pfd, 1, @intCast(conn_io_timeout_ms));
+        if (rc == 0) return error.Io; // timeout
+        if (rc == ws.SOCKET_ERROR) return error.Io;
     }
-    if (r.cache_control) |cc| {
-        headers[n] = .{ .name = "Cache-Control", .value = cc };
-        n += 1;
+
+    fn recvSome(self: *HttpConn, buf: []u8) !usize {
+        try self.waitIo(std.os.windows.ws2_32.POLL.RDNORM);
+        const ws = std.os.windows.ws2_32;
+        const want: i32 = @intCast(@min(buf.len, @as(usize, std.math.maxInt(i32))));
+        const rc = ws.recv(self.stream.handle, buf.ptr, want, 0);
+        if (rc == ws.SOCKET_ERROR) return error.Io;
+        return @intCast(rc);
     }
-    req.respond(r.body, .{
-        .status = r.status,
-        .keep_alive = false,
-        .extra_headers = headers[0..n],
-    }) catch {};
+
+    fn sendAll(self: *HttpConn, bytes: []const u8) !void {
+        const ws = std.os.windows.ws2_32;
+        var off: usize = 0;
+        while (off < bytes.len) {
+            try self.waitIo(ws.POLL.WRNORM);
+            const want: i32 = @intCast(@min(bytes.len - off, @as(usize, std.math.maxInt(i32))));
+            const rc = ws.send(self.stream.handle, bytes[off..].ptr, want, 0);
+            if (rc == ws.SOCKET_ERROR or rc == 0) return error.Io;
+            off += @intCast(rc);
+        }
+    }
+
+    fn receiveHead(self: *HttpConn) !void {
+        var hp: http.HeadParser = .{};
+        var head_end: usize = 0;
+        while (true) {
+            if (self.read_len >= self.read_buf.len) return error.HeadersOversize;
+            const prev_len = self.read_len;
+            const n = try self.recvSome(self.read_buf[prev_len..]);
+            if (n == 0) return error.ConnectionClosed;
+            self.read_len += n;
+            const end = hp.feed(self.read_buf[prev_len..self.read_len]);
+            if (hp.state == .finished) {
+                head_end = prev_len + end;
+                break;
+            }
+        }
+        const head = http.Server.Request.Head.parse(self.read_buf[0..head_end]) catch return error.BadRequest;
+        if (head.expect) |expect| {
+            if (std.ascii.eqlIgnoreCase(expect, "100-continue")) {
+                try self.sendAll("HTTP/1.1 100 Continue\r\n\r\n");
+            } else {
+                return error.ExpectationFailed;
+            }
+        }
+        self.head = head;
+        self.body_pos = head_end;
+    }
+
+    /// Returns the next non-empty slice of buffered body bytes, reading more from
+    /// the socket (with the connection read timeout) when the buffer is drained.
+    fn moreBody(self: *HttpConn) ![]const u8 {
+        if (self.body_pos < self.read_len) return self.read_buf[self.body_pos..self.read_len];
+        self.body_pos = 0;
+        self.read_len = 0;
+        const n = try self.recvSome(&self.read_buf);
+        if (n == 0) return error.ConnectionClosed;
+        self.read_len = n;
+        return self.read_buf[0..n];
+    }
+
+    fn readByte(self: *HttpConn) !u8 {
+        if (self.body_pos >= self.read_len) {
+            self.body_pos = 0;
+            self.read_len = 0;
+            const n = try self.recvSome(&self.read_buf);
+            if (n == 0) return error.ConnectionClosed;
+            self.read_len = n;
+        }
+        const b = self.read_buf[self.body_pos];
+        self.body_pos += 1;
+        return b;
+    }
+
+    fn readChunkedBody(self: *HttpConn, alloc: std.mem.Allocator, max: usize) ![]u8 {
+        var out = std.ArrayList(u8).init(alloc);
+        errdefer out.deinit();
+        while (true) {
+            var line_buf: [128]u8 = undefined;
+            var line_len: usize = 0;
+            while (true) {
+                const c = try self.readByte();
+                if (c == '\n') break;
+                if (c == '\r') continue;
+                if (line_len >= line_buf.len) return error.BadChunk;
+                line_buf[line_len] = c;
+                line_len += 1;
+            }
+            var size_str: []const u8 = line_buf[0..line_len];
+            if (std.mem.indexOfScalar(u8, size_str, ';')) |semi| size_str = size_str[0..semi];
+            size_str = std.mem.trim(u8, size_str, " \t");
+            if (size_str.len == 0) return error.BadChunk;
+            const chunk_len = std.fmt.parseInt(usize, size_str, 16) catch return error.BadChunk;
+            if (chunk_len == 0) {
+                // Consume optional trailers up to the terminating blank line.
+                while (true) {
+                    var tl: usize = 0;
+                    while (true) {
+                        const c = try self.readByte();
+                        if (c == '\n') break;
+                        if (c != '\r') tl += 1;
+                    }
+                    if (tl == 0) break;
+                }
+                break;
+            }
+            if (chunk_len > max or out.items.len > max - chunk_len) return error.StreamTooLong;
+            const base = out.items.len;
+            try out.resize(base + chunk_len);
+            var got: usize = 0;
+            while (got < chunk_len) {
+                const chunk = try self.moreBody();
+                const take = @min(chunk.len, chunk_len - got);
+                @memcpy(out.items[base + got .. base + got + take], chunk[0..take]);
+                self.body_pos += take;
+                got += take;
+            }
+            const cr = try self.readByte();
+            if (cr == '\r') {
+                if (try self.readByte() != '\n') return error.BadChunk;
+            } else if (cr != '\n') return error.BadChunk;
+        }
+        return out.toOwnedSlice();
+    }
+
+    fn readBodyAlloc(self: *HttpConn, alloc: std.mem.Allocator, max: usize) ![]u8 {
+        if (self.head.transfer_encoding == .chunked) return self.readChunkedBody(alloc, max);
+        const total_u64 = self.head.content_length orelse 0;
+        if (total_u64 > max) return error.StreamTooLong;
+        const total: usize = @intCast(total_u64);
+        const out = try alloc.alloc(u8, total);
+        var got: usize = 0;
+        while (got < total) {
+            const chunk = try self.moreBody();
+            const take = @min(chunk.len, total - got);
+            @memcpy(out[got .. got + take], chunk[0..take]);
+            self.body_pos += take;
+            got += take;
+        }
+        return out;
+    }
+};
+
+fn respond(req: *HttpConn, r: Resp) void {
+    const phrase = r.status.phrase() orelse "";
+    var hdr = std.ArrayList(u8).init(std.heap.page_allocator);
+    defer hdr.deinit();
+    const w = hdr.writer();
+    w.print("HTTP/1.1 {d} {s}\r\n", .{ @intFromEnum(r.status), phrase }) catch return;
+    // Keep the hub's historical one-request-per-connection behavior.
+    w.writeAll("connection: close\r\n") catch return;
+    w.print("content-length: {d}\r\n", .{r.body.len}) catch return;
+    w.print("content-type: {s}\r\n", .{r.content_type}) catch return;
+    if (r.content_disposition) |cd| w.print("content-disposition: {s}\r\n", .{cd}) catch return;
+    if (r.cache_control) |cc| w.print("cache-control: {s}\r\n", .{cc}) catch return;
+    w.writeAll("\r\n") catch return;
+    req.sendAll(hdr.items) catch return;
+    // Match std.http.Server: HEAD responses carry headers but no body.
+    if (req.head.method != .HEAD) req.sendAll(r.body) catch return;
 }
 
 fn jsonError(alloc: std.mem.Allocator, status: http.Status, msg: []const u8) Resp {
@@ -306,9 +488,8 @@ fn queryParam(alloc: std.mem.Allocator, query: []const u8, key: []const u8) !?[]
     return null;
 }
 
-fn readBody(alloc: std.mem.Allocator, req: *http.Server.Request) ![]u8 {
-    const rdr = try req.reader();
-    return try rdr.readAllAlloc(alloc, 256 << 20);
+fn readBody(alloc: std.mem.Allocator, req: *HttpConn) ![]u8 {
+    return try req.readBodyAlloc(alloc, 256 << 20);
 }
 
 fn buildAnomalyCoreJs(alloc: std.mem.Allocator) ![]u8 {
@@ -327,7 +508,7 @@ fn buildAnomalyCoreJs(alloc: std.mem.Allocator) ![]u8 {
     return out.toOwnedSlice();
 }
 
-fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *http.Server.Request) Resp {
+fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn) Resp {
     const target = req.head.target;
     var path = target;
     var query: []const u8 = "";
@@ -340,6 +521,17 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *http.Server.Request
     // GET / — dashboard (server for any method on "/" like Go mux)
     if (std.mem.eql(u8, path, "/")) {
         return .{ .status = .ok, .content_type = "text/html; charset=utf-8", .body = index_html };
+    }
+
+    // GET /compare?a=<id>&b=<id> — side-by-side run comparison page (query is read client-side).
+    if (std.mem.eql(u8, path, "/compare")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "text/html; charset=utf-8",
+            .body = compare_html,
+            .cache_control = "no-store",
+        };
     }
 
     // Shared anomaly detector core, extracted from the report template at runtime so the
@@ -462,9 +654,11 @@ fn jsonStrAlloc(alloc: std.mem.Allocator, s: []const u8) []const u8 {
 
 fn handleConnection(conn: std.net.Server.Connection, hub: Hub) void {
     defer conn.stream.close();
-    var read_buf: [16 * 1024]u8 = undefined;
-    var server = http.Server.init(conn, &read_buf);
-    var req = server.receiveHead() catch return;
+    // Apply socket read/write timeouts before receiveHead()/body reads so idle
+    // or partial HTTP requests cannot pin a worker thread forever.
+    setConnIoTimeouts(conn.stream.handle);
+    var req = HttpConn{ .stream = conn.stream };
+    req.receiveHead() catch return;
     const start = win.nowSec();
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();

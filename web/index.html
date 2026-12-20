@@ -37,6 +37,10 @@ main{max-width:1424px;margin:0 auto;padding:18px 24px 64px}
 button.btn{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;transition:.15s;font-family:inherit}
 button.btn:hover{border-color:#3d4a61;background:#1b2231}
 button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+button.btn:disabled{opacity:.42;cursor:not-allowed}
+button.btn:disabled:hover{border-color:var(--line);background:var(--panel2)}
+.cmpbtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.cmpbtn .n{font-size:10.5px;color:#93a0b8;font-variant-numeric:tabular-nums}
 .toast{position:fixed;bottom:18px;right:18px;background:#151b27;border:1px solid #334056;border-radius:10px;padding:10px 14px;font-size:12px;display:none;z-index:20;max-width:420px;box-shadow:0 12px 34px rgba(0,0,0,.5)}
 
 /* runs toolbar + tag filters */
@@ -58,7 +62,7 @@ button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2p
 
 /* proper table */
 .tablewrap{overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
-.runs-table{width:100%;border-collapse:collapse;min-width:1180px;font-size:12.5px}
+.runs-table{width:100%;border-collapse:collapse;min-width:1220px;font-size:12.5px}
 .runs-table th{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600;text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap;background:transparent}
 .runs-table th.num{text-align:right}
 .runs-table td{padding:11px 8px;border-bottom:1px solid rgba(35,42,56,.62);color:#d7e0ef;font-variant-numeric:tabular-nums;white-space:nowrap;vertical-align:middle}
@@ -74,6 +78,12 @@ button.btn:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2p
 .runs-table .del{appearance:none;border:0;background:transparent;color:#6f7c92;cursor:pointer;padding:4px 6px;border-radius:6px;font:inherit;font-size:11px;margin-left:auto}
 .runs-table .del:hover{color:#fb7185;background:rgba(251,113,133,.08)}
 .runs-table .del:focus-visible{outline:2px solid rgba(251,113,133,.65);outline-offset:1px}
+.runs-table .cmpcell{width:36px;padding-right:2px;text-align:center;cursor:default}
+.runs-table .cmpchk{width:15px;height:15px;margin:0;vertical-align:middle;accent-color:var(--accent2);cursor:pointer}
+.runs-table .cmpchk:focus-visible{outline:2px solid rgba(94,200,255,.75);outline-offset:2px;border-radius:3px}
+.runs-table .cmpchk:disabled{opacity:.3;cursor:not-allowed}
+.runs-table tbody tr.cmp-selected{background:rgba(94,200,255,.055)}
+.runs-table tbody tr.cmp-selected:hover{background:rgba(94,200,255,.08)}
 
 .sortbtn{appearance:none;border:0;background:transparent;padding:0;margin:0;font:inherit;color:inherit;text-transform:inherit;letter-spacing:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .sortbtn:hover{color:#c5d2e6}
@@ -133,12 +143,14 @@ button.badge:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:
     <div class="toolbar-right">
       <div class="filters" id="tagFilters" role="group" aria-label="Filter runs by tag"></div>
       <div class="filters anfilters" id="anomalyFilters" role="group" aria-label="Filter runs by anomalies"></div>
+      <button type="button" class="btn cmpbtn" id="compareBtn" disabled title="Select exactly two runs to compare">Compare <span class="n" id="compareCount">0/2</span></button>
     </div>
   </div>
   <div class="tablewrap" id="tableWrap">
     <table class="runs-table" id="runsTable">
       <thead>
         <tr>
+          <th class="cmpcol" scope="col"><span class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Compare</span></th>
           <th data-col="label" aria-sort="none"><button class="sortbtn" data-sort="label">Run <span class="arrow">↕</span></button></th>
           <th data-col="startedAt" aria-sort="descending"><button class="sortbtn" data-sort="startedAt">Started <span class="arrow">↓</span></button></th>
           <th data-col="durationMs" class="num" aria-sort="none"><button class="sortbtn" data-sort="durationMs">Time <span class="arrow">↕</span></button></th>
@@ -182,6 +194,7 @@ const metric = (s, key, digits, suffix) => has(s[key]) ? fmtN(s[key], digits) + 
 const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let allRuns = [];
+const selectedCompare = new Set(); // run ids chosen for side-by-side compare (max 2)
 let activeTag = 'all';
 let activeAnomalyFilter = 'all';
 let sortKey = 'startedAt';
@@ -557,6 +570,7 @@ function buildRow(r) {
   const when = fmtWhen(r.startedAt);
   const anEv = anomalyEventsCell(r), anRate = anomalyRateCell(r);
   tr.innerHTML = `
+    <td class="cmpcell"><input type="checkbox" class="cmpchk" data-id="${escapeHtml(r.id)}" aria-label="Select ${escapeHtml(r.label || r.id)} for comparison" title="Select for comparison"></td>
     <td>
       <div class="runname"><span class="name">${escapeHtml(r.label || r.id)}</span><button type="button" class="badge ${src.cls}" data-tag="${src.key}" title="Filter by ${src.txt}">${src.txt}</button></div>
       <div class="runid">${escapeHtml(r.id)}</div>
@@ -574,11 +588,41 @@ function buildRow(r) {
     <td class="num anomaly-cell" data-col="anomalyRate" title="${attr(anRate.title)}">${anRate.html}</td>
     <td class="num"><button type="button" class="del" data-id="${escapeHtml(r.id)}" title="Delete run">Delete</button></td>`;
   const go = () => { location.href = r.url; };
-  tr.addEventListener('click', e => { if (e.target.closest('.del') || e.target.closest('button.badge')) return; go(); });
-  tr.addEventListener('keydown', e => { if (e.target.closest('.del') || e.target.closest('button.badge')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  const chk = tr.querySelector('.cmpchk');
+  tr.addEventListener('click', e => { if (e.target.closest('.cmpcell') || e.target.closest('.del') || e.target.closest('button.badge')) return; go(); });
+  tr.addEventListener('keydown', e => { if (e.target.closest('.cmpcell') || e.target.closest('.del') || e.target.closest('button.badge')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  chk.addEventListener('click', e => e.stopPropagation());
+  chk.addEventListener('change', e => {
+    e.stopPropagation();
+    if (chk.checked) {
+      if (selectedCompare.size >= 2) { chk.checked = false; return; }
+      selectedCompare.add(r.id);
+    } else {
+      selectedCompare.delete(r.id);
+    }
+    syncCompareUi();
+  });
   tr.querySelector('.del').addEventListener('click', async e => { e.preventDefault(); e.stopPropagation(); await deleteRun(r); });
   tr.querySelector('button.badge').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); activeTag = src.key; renderAll(); });
   return tr;
+}
+
+function syncCompareUi() {
+  const full = selectedCompare.size >= 2;
+  document.querySelectorAll('#runsBody .cmpchk').forEach(cb => {
+    const id = cb.dataset.id;
+    const on = selectedCompare.has(id);
+    cb.checked = on;
+    cb.disabled = !on && full;
+    const tr = cb.closest('tr');
+    if (tr) tr.classList.toggle('cmp-selected', on);
+  });
+  const btn = $('compareBtn');
+  if (btn) {
+    btn.disabled = selectedCompare.size !== 2;
+    $('compareCount').textContent = selectedCompare.size + '/2';
+    btn.title = selectedCompare.size === 2 ? 'Compare selected runs side by side' : 'Select exactly two runs to compare';
+  }
 }
 
 function renderAll() {
@@ -594,9 +638,11 @@ function renderAll() {
   $('tableWrap').style.display = rows.length ? '' : 'none';
   if (!rows.length) {
     $('empty').textContent = allRuns.length ? 'No runs match the selected filters.' : 'No runs yet. Drop a .pols log above, or import the latest Adrenalin log.';
+    syncCompareUi();
     return;
   }
   rows.forEach(r => body.appendChild(buildRow(r)));
+  syncCompareUi();
 }
 
 async function load() {
@@ -604,6 +650,10 @@ async function load() {
     const resp = await fetch('/api/runs');
     const data = await resp.json();
     allRuns = data.runs || [];
+    const liveIds = new Set(allRuns.map(r => r.id));
+    for (const id of Array.from(selectedCompare)) {
+      if (!liveIds.has(id)) selectedCompare.delete(id);
+    }
     const keys = new Set(allRuns.map(runKey));
     for (const [k, v] of Array.from(anomalyCache.entries())) {
       if (!keys.has(k) || v.status === 'error') anomalyCache.delete(k);
@@ -641,6 +691,11 @@ $('file').addEventListener('change', e => { uploadFile(e.target.files[0]); e.tar
 ['dragleave', 'drop'].forEach(ev => $('drop').addEventListener(ev, e => { e.preventDefault(); $('drop').classList.remove('over'); }));
 $('drop').addEventListener('drop', e => { const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (f) uploadFile(f); });
 $('refresh').addEventListener('click', load);
+$('compareBtn').addEventListener('click', () => {
+  if (selectedCompare.size !== 2) return;
+  const ids = Array.from(selectedCompare);
+  location.href = '/compare?a=' + encodeURIComponent(ids[0]) + '&b=' + encodeURIComponent(ids[1]);
+});
 $('importAmd').addEventListener('click', async () => {
   try {
     toast('Importing latest Adrenalin logs…');

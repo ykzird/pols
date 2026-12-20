@@ -69,35 +69,143 @@ pub const SniffError = error{
 // Number formatting
 // ---------------------------------------------------------------------------
 
-/// Format an f32 like Go's strconv.FormatFloat(v, 'g', -1, 32) (used by hub report payload).
-pub fn writeG32(w: anytype, v: f32) !void {
+const fformat = std.fmt.format_float;
+// Full pow5 lookup tables are ~12 KB larger than the ReleaseSmall tables but
+// noticeably faster for report rendering (hot path: every sample × column).
+const f32_decimal_tables = &fformat.Backend64_TablesFull;
+
+fn u32Digits(buf: *[10]u8, value: u32) []const u8 {
+    var tmp: [10]u8 = undefined;
+    var n: usize = 0;
+    var x = value;
+    while (true) {
+        tmp[n] = '0' + @as(u8, @intCast(x % 10));
+        n += 1;
+        x /= 10;
+        if (x == 0) break;
+    }
+    var i: usize = 0;
+    while (i < n) : (i += 1) buf[i] = tmp[n - 1 - i];
+    return buf[0..n];
+}
+
+/// Format an f32 like Go's strconv.FormatFloat(v, 'g', -1, 32) into `buf`,
+/// returning the written slice. Does one Ryu conversion and writes the digits
+/// directly (no generic formatter machinery).
+pub fn formatG32(buf: *[64]u8, v: f32) []const u8 {
     if (!std.math.isFinite(v)) {
-        try w.writeAll("null");
-        return;
+        @memcpy(buf[0..4], "null");
+        return buf[0..4];
     }
     if (v == 0) {
-        try w.writeAll("0");
-        return;
+        buf[0] = '0';
+        return buf[0..1];
     }
-    var buf: [64]u8 = undefined;
-    const sci = std.fmt.bufPrint(&buf, "{e}", .{v}) catch unreachable;
-    const epos = std.mem.indexOfScalar(u8, sci, 'e').?;
-    const mant = sci[0..epos];
-    var exp = std.fmt.parseInt(i32, sci[epos + 1 ..], 10) catch 0;
-    if (exp < -4 or exp >= 6) {
-        try w.writeAll(mant);
-        try w.writeByte('e');
-        if (exp < 0) {
-            try w.writeByte('-');
-            exp = -exp;
-        } else {
-            try w.writeByte('+');
+    const bits: u32 = @bitCast(v);
+    const has_explicit_leading_bit = comptime std.math.floatMantissaBits(f32) - std.math.floatFractionalBits(f32) != 0;
+    const d = fformat.binaryToDecimal(
+        u64,
+        @as(u64, bits),
+        std.math.floatMantissaBits(f32),
+        std.math.floatExponentBits(f32),
+        has_explicit_leading_bit,
+        f32_decimal_tables,
+    );
+
+    // Extract the shortest round-trip decimal digits.
+    var digits: [10]u8 = undefined;
+    var olength: u32 = 0;
+    {
+        var x = d.mantissa;
+        while (true) {
+            olength += 1;
+            x /= 10;
+            if (x == 0) break;
         }
-        if (exp < 10) try w.writeByte('0');
-        try w.print("{d}", .{exp});
-    } else {
-        try w.print("{d}", .{v});
+        x = d.mantissa;
+        var k: usize = olength;
+        while (k > 0) {
+            k -= 1;
+            digits[k] = '0' + @as(u8, @intCast(x % 10));
+            x /= 10;
+        }
     }
+    const exp: i32 = d.exponent + @as(i32, @intCast(olength)) - 1;
+
+    var index: usize = 0;
+    if (d.sign) {
+        buf[0] = '-';
+        index = 1;
+    }
+
+    if (exp < -4 or exp >= 6) {
+        // Scientific: d[.ddd]e±XX
+        buf[index] = digits[0];
+        index += 1;
+        if (olength > 1) {
+            buf[index] = '.';
+            index += 1;
+            @memcpy(buf[index..][0 .. olength - 1], digits[1..olength]);
+            index += olength - 1;
+        }
+        buf[index] = 'e';
+        index += 1;
+        var e = exp;
+        if (e < 0) {
+            buf[index] = '-';
+            index += 1;
+            e = -e;
+        } else {
+            buf[index] = '+';
+            index += 1;
+        }
+        var ebuf: [10]u8 = undefined;
+        const es = u32Digits(&ebuf, @intCast(e));
+        if (es.len < 2) {
+            buf[index] = '0';
+            index += 1;
+        }
+        @memcpy(buf[index..][0..es.len], es);
+        index += es.len;
+    } else {
+        // Fixed decimal.
+        const dp_offset: i32 = d.exponent + @as(i32, @intCast(olength));
+        if (dp_offset <= 0) {
+            buf[index] = '0';
+            buf[index + 1] = '.';
+            index += 2;
+            const zeros: usize = @intCast(-dp_offset);
+            @memset(buf[index..][0..zeros], '0');
+            index += zeros;
+            @memcpy(buf[index..][0..olength], digits[0..olength]);
+            index += olength;
+        } else {
+            const dp: usize = @intCast(dp_offset);
+            if (dp >= olength) {
+                @memcpy(buf[index..][0..olength], digits[0..olength]);
+                index += olength;
+                const zeros = dp - olength;
+                if (zeros > 0) {
+                    @memset(buf[index..][0..zeros], '0');
+                    index += zeros;
+                }
+            } else {
+                @memcpy(buf[index..][0..dp], digits[0..dp]);
+                index += dp;
+                buf[index] = '.';
+                index += 1;
+                @memcpy(buf[index..][0 .. olength - dp], digits[dp..olength]);
+                index += olength - dp;
+            }
+        }
+    }
+    return buf[0..index];
+}
+
+/// Format an f32 like Go's strconv.FormatFloat(v, 'g', -1, 32) (used by hub report payload).
+pub fn writeG32(w: anytype, v: f32) !void {
+    var buf: [64]u8 = undefined;
+    try w.writeAll(formatG32(&buf, v));
 }
 
 /// Format an f64 like Go's encoding/json (used for API responses).
@@ -547,35 +655,40 @@ pub fn encodeNpf(allocator: std.mem.Allocator, h_in: Header, samples: []const Sa
 }
 
 pub fn buildReportHtml(allocator: std.mem.Allocator, n: *const NPF) ![]u8 {
-    var payload = std.ArrayList(u8).init(allocator);
-    defer payload.deinit();
-    const pw = payload.writer();
     var hr = n.header_raw;
     if (hr.len > 0 and hr[hr.len - 1] == '}') hr = hr[0 .. hr.len - 1];
-    try pw.writeAll(hr);
-    try pw.writeAll(",\"samples\":[");
-    var i: usize = 0;
-    while (i < n.count) : (i += 1) {
-        if (i > 0) try pw.writeByte(',');
-        try pw.print("[{d}", .{n.times[i]});
-        const base = i * n.num_cols;
-        var c: usize = 0;
-        while (c < n.num_cols) : (c += 1) {
-            try pw.writeByte(',');
-            try writeG32(pw, n.values[base + c]);
-        }
-        try pw.writeByte(']');
-    }
-    try pw.writeAll("]}");
 
     const tok = "__POLS_DATA__";
     const pos = std.mem.indexOf(u8, report_template, tok) orelse report_template.len;
+    const suffix_len = if (pos < report_template.len) report_template.len - (pos + tok.len) else 0;
+
     var out = std.ArrayList(u8).init(allocator);
     errdefer out.deinit();
-    try out.ensureTotalCapacity(pos + payload.items.len + (report_template.len - @min(report_template.len, pos + tok.len)));
+    // Estimate the payload capacity up front to avoid repeated growth/reallocs.
+    // Every value is at most ~15 bytes; typical samples average far less, and
+    // any underestimate still grows normally.
+    const est_payload = hr.len + 16 + n.count * (8 + n.num_cols * 8);
+    try out.ensureTotalCapacity(pos + est_payload + suffix_len);
     try out.appendSlice(report_template[0..pos]);
     if (pos < report_template.len) {
-        try out.appendSlice(payload.items);
+        try out.appendSlice(hr);
+        try out.appendSlice(",\"samples\":[");
+        var fbuf: [64]u8 = undefined;
+        var tbuf: [10]u8 = undefined;
+        var i: usize = 0;
+        while (i < n.count) : (i += 1) {
+            if (i > 0) try out.append(',');
+            try out.append('[');
+            try out.appendSlice(u32Digits(&tbuf, n.times[i]));
+            const base = i * n.num_cols;
+            var c: usize = 0;
+            while (c < n.num_cols) : (c += 1) {
+                try out.append(',');
+                try out.appendSlice(formatG32(&fbuf, n.values[base + c]));
+            }
+            try out.append(']');
+        }
+        try out.appendSlice("]}");
         try out.appendSlice(report_template[pos + tok.len ..]);
     }
     return out.toOwnedSlice();
