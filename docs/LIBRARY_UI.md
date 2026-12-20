@@ -100,7 +100,8 @@ atomic tmp+rename saves, missing/malformed file loads defaults with a warning). 
   `showTrayIcon`, `startMinimized`). Unknown keys, non-boolean values, non-object JSON or an empty
   object -> 400. Saves and returns the full status JSON.
 - `POST /api/settings/open-data` (loopback-only, JSON `Content-Type` required; empty or `{}` body)
-  opens the data directory in Explorer and returns `{"opened":true}\n`.
+  opens the data directory in Explorer and returns `{"opened":true}\n`. Test seam: when env
+  `POLS_NO_OPEN` is set to a non-empty value, skip the Explorer spawn and still return success.
 - All `/api/settings*` routes are loopback-only (`403 {"error":"local requests only"}` otherwise).
 - `startMinimized` controls the autostart command: when true `"<quoted exe>" serve --hidden`, when
   false `"<quoted exe>" serve`. `/api/autostart` GET/PUT uses this setting; changing
