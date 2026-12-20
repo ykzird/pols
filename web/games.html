@@ -417,6 +417,7 @@ async function scanGames() {
     const res = await postJson('/api/games/scan', {});
     const scanned = Number(res && res.scanned) || 0;
     const added = Number(res && res.added) || 0;
+    const updated = Number(res && res.updated) || 0;
     if (res && Array.isArray(res.games)) {
       games = res.games;
       gamesLoaded = true;
@@ -425,7 +426,7 @@ async function scanGames() {
     } else {
       await loadGames();
     }
-    toast(scanned === 0 ? 'No installed Steam or Epic games found' : ('Scanned ' + scanned + ' game' + (scanned === 1 ? '' : 's') + ', added ' + added + ' new'));
+    toast(scanned === 0 ? 'No installed Steam or Epic games found' : ('Scanned ' + scanned + ' game' + (scanned === 1 ? '' : 's') + ', added ' + added + ' new' + (updated > 0 ? ', updated ' + updated : '')));
   } catch (e) {
     toast('Scan failed: ' + e.message);
   } finally {

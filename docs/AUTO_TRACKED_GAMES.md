@@ -170,7 +170,7 @@ requests. No CORS headers are added.
 | `POST` | `/api/games` | `{"label":"...","exe":"Game.exe"}` | `{"game":Game,"added":true\|false}` (duplicates return existing, `added:false`) |
 | `PATCH` | `/api/games/<id>` | `{"enabled":false}` | `{"game":Game}`; 404 unknown |
 | `DELETE` | `/api/games/<id>` | - | `{"deleted":"<id>"}`; 404 unknown |
-| `POST` | `/api/games/scan` | `{}` | `{"scanned":N,"added":M,"games":[Game,...]}` |
+| `POST` | `/api/games/scan` | `{}` | `{"scanned":N,"added":M,"updated":U,"games":[Game,...]}` |
 | `GET` | `/api/recording` | - | status JSON below |
 | `POST` | `/api/recording/stop` | `{}` | status JSON below (idle is a 200 no-op) |
 
