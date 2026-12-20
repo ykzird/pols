@@ -38,26 +38,38 @@ against a repeatable benchmark.
   of lone marginal GPU power/usage/clock noise, and minimum-duration rejection of single-frame
   thermal outliers); normal-gameplay synthetic false-alarm regression suite; harness baseline
   split into `anomalyEvents` vs data-quality `badSampleEvents`.
+- Feature extensions (post-validation): local report anomaly feedback (`Correct` / `False
+  positive` / `Wrong type` + `Clear`, localStorage persistence, badges/count, `Export feedback`
+  JSON and additive JSON/CSV feedback fields) and optional chart-drawn baseline/threshold
+  overlay guides; `frame_ms`-based stutter detection for Pols 20 Hz recordings when sparse
+  Adrenalin stutter columns are absent; hub side-by-side `/compare?a=<id>&b=<id>` view with
+  dashboard compare selection, summary/anomaly/per-type comparisons and report links; 10 s
+  hub connection I/O timeout via compact WinSock HTTP/1.1 transport; direct Ryu shortest-f32
+  report formatting (~3× faster render, byte-identical output); source-level filtering of
+  ADLX `fps=9999` resume sentinels and impossible fan RPM glitches; normal-gameplay stutter
+  regression tests.
 
 ### v1 status notes
 
-- Deterministic framework workstreams 1–5 are implemented. Validation currently has 28 synthetic
-  detector tests + 12 importer/sanitize tests, balanced injection recall 100% (archive 63/63;
-  3-run local development set 18/18; FPS-drop 12/12 combined) and 0 perf violations at
-  `--max-ms 150` (typical worst ~120 ms on a 68k-sample run; occasional host-load noise near
-  the 150 ms limit). Strict thermal injection recall is 9/10 because a single 4 Hz thermal
-  outlier frame is intentionally rejected by the new 500 ms minimum duration; balanced thermal
-  recall remains 10/10.
+- Deterministic framework workstreams 1–5 are implemented. Validation currently has 32 synthetic
+  detector tests + 12 importer/sanitize tests, balanced injection recall 100% (archive 69/69;
+  3-run local development set 21/21; FPS-drop 12/12; stutter 12/12 combined) and 0 perf
+  violations at `--max-ms 150` (typical worst ~120 ms on a 68k-sample run). Strict thermal
+  injection recall is 9/10 because a single 4 Hz thermal outlier frame is intentionally rejected
+  by the 500 ms minimum duration; balanced thermal recall remains 10/10.
 - A false-alarm audit on 3 recent local recordings plus 12 unique archive recordings (duplicates
   collapsed; ~4.3 h total) found structural false-positive mechanisms — low-power/frame-capped
   usage jitter, VRAM load-in staircases misclassified as slow drift, scene/fps state-transition
   frames, near-threshold single-metric power noise amplified by normal voltage toggling, and a
   physically impossible single-frame temperature outlier. Hardening reduced balanced events on
   those development recordings by ~30% (unique-run total 433 → 302; harness raw total including
-  duplicate archive copies 459 → 322) while raising balanced injection recall to 100%. These
-  recordings still contain real anomalies (including poor-performing gameplay), sensor glitches
-  (`bad_sample`) and state transitions, so their baseline rate (~70 events/h unique, ~50/h
-  anomaly-only on the new runs) is **not** a clean false-alarm estimate.
+  duplicate archive copies 459 → 322) while raising balanced injection recall to 100%. The
+  subsequent `frame_ms` stutter extension adds standalone stutter events on Pols recordings
+  (unique total 302 → 324; all pre-existing non-stutter events unchanged) and raises combined
+  balanced injection recall to 90/90. These recordings still contain real anomalies (including
+  poor-performing gameplay), sensor glitches (`bad_sample`) and state transitions, so their
+  baseline rate (~75 events/h unique, ~61/h total / ~56/h anomaly-only on the new runs) is
+  **not** a clean false-alarm estimate.
 - Remaining open v1 exit criterion: measure false alarms on **clean normal gameplay/community
   data** (target ≤ ~1/hour at balanced sensitivity). Protocol: ≥10 h of unique normal sessions
   (≥20 sessions × 30 min across ≥2 games and multiple GPU/driver combinations), recorded with
@@ -87,9 +99,9 @@ against a repeatable benchmark.
 
 3. **Event model and report UX (shipped, PR #6)**
    - Two-level hierarchy: episodes/bursts containing micro-events, reducing alert fatigue.
-   - Threshold explanation details/presets, event filters/export, confidence/cause display.
-   - (Chart-drawn baseline/threshold overlay lines remain optional; explanations are in detail
-     rows and tooltips.)
+   - Threshold explanation details/presets, event filters/export, confidence/cause display,
+     optional chart-drawn baseline/threshold overlay guides, and local feedback annotations/export
+     (shipped in the feature extensions pass).
 
 4. **Hub and CLI integration (shipped, PR #8)**
    - Shared detector entry point / JSON output for hub and CLI.
@@ -147,7 +159,8 @@ telemetry service or committing personal data.
 3. **Community outreach.** Hardware/performance and game-specific communities where users already post
    stutter/thermal logs; ask for anonymized logs and offer a short summary of what Pols found.
 4. **Opt-in labeled feedback in reports.** Local feedback (correct / false positive / wrong type)
-   exported on demand gives real labels without a backend.
+   exported on demand gives real labels without a backend. The report now includes local feedback
+   buttons and `Export feedback` JSON; reviewers can pair that file with a sanitized recording.
 
 ### Candidate communities and sources
 
