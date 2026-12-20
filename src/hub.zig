@@ -311,6 +311,22 @@ fn readBody(alloc: std.mem.Allocator, req: *http.Server.Request) ![]u8 {
     return try rdr.readAllAlloc(alloc, 256 << 20);
 }
 
+fn buildAnomalyCoreJs(alloc: std.mem.Allocator) ![]u8 {
+    const tpl = format.report_template;
+    const start_marker = "  function anFmtVal";
+    const end_marker = "  const rgba =";
+    const s = std.mem.indexOf(u8, tpl, start_marker) orelse return error.Corrupt;
+    const rel = std.mem.indexOf(u8, tpl[s..], end_marker) orelse return error.Corrupt;
+    const e = s + rel;
+    if (e <= s) return error.Corrupt;
+    var out = std.ArrayList(u8).init(alloc);
+    errdefer out.deinit();
+    try out.appendSlice("(function(){\n");
+    try out.appendSlice(tpl[s..e]);
+    try out.appendSlice("\nwindow.PolsAnomaly = { detectAnomalies: detectAnomalies, anScoreEvents: anScoreEvents, anBuildEpisodes: anBuildEpisodes, anCauseLabel: anCauseLabel };\n})();\n");
+    return out.toOwnedSlice();
+}
+
 fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *http.Server.Request) Resp {
     const target = req.head.target;
     var path = target;
@@ -324,6 +340,19 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *http.Server.Request
     // GET / — dashboard (server for any method on "/" like Go mux)
     if (std.mem.eql(u8, path, "/")) {
         return .{ .status = .ok, .content_type = "text/html; charset=utf-8", .body = index_html };
+    }
+
+    // Shared anomaly detector core, extracted from the report template at runtime so the
+    // report, hub dashboard and CLI harness all run exactly the same deterministic code.
+    if (std.mem.eql(u8, path, "/anomaly-core.js")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        const body = buildAnomalyCoreJs(alloc) catch |e| return jsonError(alloc, .internal_server_error, @errorName(e));
+        return .{
+            .status = .ok,
+            .content_type = "application/javascript; charset=utf-8",
+            .body = body,
+            .cache_control = "no-store",
+        };
     }
 
     if (std.mem.eql(u8, path, "/api/runs")) {
