@@ -2,6 +2,7 @@ const std = @import("std");
 const win = @import("win.zig");
 const record = @import("record.zig");
 const hub = @import("hub.zig");
+const importers = @import("importers.zig");
 
 pub fn main() void {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
@@ -26,6 +27,10 @@ pub fn main() void {
         code = hub.serve(alloc, args[2..]);
     } else if (std.mem.eql(u8, cmd, "import-amd")) {
         code = hub.importAmdCmd(alloc, args[2..]);
+    } else if (std.mem.eql(u8, cmd, "import")) {
+        code = importers.importCmd(alloc, args[2..]);
+    } else if (std.mem.eql(u8, cmd, "sanitize")) {
+        code = importers.sanitizeCmd(alloc, args[2..]);
     } else if (std.mem.eql(u8, cmd, "list")) {
         code = hub.listCmd(alloc, args[2..]);
     } else if (std.mem.eql(u8, cmd, "help") or std.mem.eql(u8, cmd, "--help") or std.mem.eql(u8, cmd, "-h")) {
