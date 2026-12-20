@@ -388,6 +388,108 @@ test('strict preset does not fragment a sustained noisy FPS drop', () => {
     strict.events.length + ' > ' + bal.events.length + ')');
 });
 
+test('normal gameplay patterns (noisy load, pauses, ramps, fan curves, low power, sparse 1 Hz) produce no events', () => {
+  const jit = (t, k, amp) => amp * (Math.sin(t * 1.7 + k * 2.3) * 0.6 + Math.sin(t * 4.3 + k * 1.1) * 0.4);
+  const gaming = (t) => t < 180 || (t >= 210 && t < 390) || t >= 420;
+  const scenarios = [
+    // steady noisy gaming with bimodal FPS and slow thermal soak + fan ramp
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 93 + jit(t, 1, 5)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 245 + jit(t, 2, 10)],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => 2330 + jit(t, 3, 35)],
+      ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => 1120 + jit(t, 4, 12)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 62 + 10 * (1 - Math.exp(-t / 120)) + jit(t, 5, 0.4)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 72 + 14 * (1 - Math.exp(-t / 120)) + jit(t, 6, 0.5)],
+      ['gpu_fan', 'GPU fan', 'RPM', 0, (i, t) => 900 + 900 * (1 - Math.exp(-t / 120)) + jit(t, 7, 15)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 9600 + Math.sin(t * 0.05) * 120 + jit(t, 8, 15)],
+      ['cpu_usage', 'CPU utilization', '%', 1, (i, t) => 38 + jit(t, 9, 7)],
+      ['ram_pct', 'RAM usage', '%', 1, (i, t) => 64 + jit(t, 10, 0.3)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 5 === 0 ? 82 : 68) + jit(i * 0.05, 11, 2)]
+    ]],
+    // gaming with 30 s menu/loading pauses (transitions must be gated out, not flagged)
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => gaming(t) ? 92 + jit(t, 1, 4) : 12 + jit(t, 1, 2)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => gaming(t) ? 244 + jit(t, 2, 8) : 38 + jit(t, 2, 3)],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => gaming(t) ? 2320 + jit(t, 3, 25) : 600 + jit(t, 3, 30)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 70 + jit(t, 4, 0.4)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 82 + jit(t, 5, 0.5)],
+      ['fps', 'FPS', 'FPS', 1, (i, t) => gaming(t) ? 85 + jit(t, 6, 5) : 25 + jit(t, 6, 2)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 9800 + jit(t, 7, 20)]
+    ]],
+    // gradual (4 s) load ramps between scenes
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => {
+        let v = 55;
+        if (t > 150 && t < 154) v += 38 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 93;
+        else if (t >= 300 && t < 304) v = 93 - 33 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 60;
+        else if (t >= 450 && t < 454) v = 60 + 33 * (t - 450) / 4; else if (t >= 454) v = 93;
+        return v + jit(t, 1, 3);
+      }],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => {
+        let v = 150;
+        if (t > 150 && t < 154) v += 95 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 245;
+        else if (t >= 300 && t < 304) v = 245 - 85 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 160;
+        else if (t >= 450 && t < 454) v = 160 + 85 * (t - 450) / 4; else if (t >= 454) v = 245;
+        return v + jit(t, 2, 7);
+      }],
+      ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => {
+        let v = 1700;
+        if (t > 150 && t < 154) v += 630 * (t - 150) / 4; else if (t >= 154 && t < 300) v = 2330;
+        else if (t >= 300 && t < 304) v = 2330 - 560 * (t - 300) / 4; else if (t >= 304 && t < 450) v = 1770;
+        else if (t >= 450 && t < 454) v = 1770 + 560 * (t - 450) / 4; else if (t >= 454) v = 2330;
+        return v + jit(t, 3, 25);
+      }],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 64 + 7 * (1 - Math.exp(-t / 180)) + jit(t, 4, 0.3)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 75 + 9 * (1 - Math.exp(-t / 180)) + jit(t, 5, 0.4)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 5 === 0 ? 82 : 68) + jit(i * 0.05, 6, 2)]
+    ]],
+    // zero-RPM idle that warms into gaming (normal fan curve)
+    [600, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => t < 120 ? 8 + jit(t, 1, 1.5) : (t < 124 ? 8 + 84 * (t - 120) / 4 : 92 + jit(t, 1, 3))],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => t < 120 ? 30 + jit(t, 2, 2) : (t < 124 ? 30 + 214 * (t - 120) / 4 : 244 + jit(t, 2, 7))],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 44 + 26 * (1 - Math.exp(-Math.max(0, t - 120) / 90)) + jit(t, 3, 0.25)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 50 + 31 * (1 - Math.exp(-Math.max(0, t - 120) / 90)) + jit(t, 4, 0.3)],
+      ['gpu_fan', 'GPU fan', 'RPM', 0, (i, t) => {
+        if (t < 120) return 0;
+        const x = Math.min(1, (t - 120) / 120);
+        return x > 0.15 ? 950 + 850 * x + jit(t, 5, 12) : 0;
+      }]
+    ]],
+    // low-power GPU (40-60 W) with noisy FPS
+    [600, 100, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 78 + jit(t, 1, 7)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 52 + jit(t, 2, 3)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 58 + jit(t, 3, 0.3)],
+      ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i, t) => 66 + jit(t, 4, 0.4)],
+      ['fps', 'FPS', 'FPS', 1, (i) => (i % 4 === 0 ? 62 : 51) + jit(i * 0.1, 5, 1.5)]
+    ]],
+    // sparse Adrenalin 1 Hz log with occasional isolated normal frame-time sample
+    [600, 1000, [
+      ['fps', 'FPS', 'FPS', 1, (i, t) => 140 + jit(t, 1, 4)],
+      ['fps99', '1% low FPS', 'FPS', 1, (i, t) => 105 + jit(t, 2, 3)],
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 96 + jit(t, 3, 2)],
+      ['gpu_temp', 'GPU temp', '°C', 1, (i, t) => 68 + jit(t, 4, 0.3)],
+      ['frametime', 'Frame time', 'ms', 2, (i) => i % 37 === 13 ? 19 : NaN],
+      ['micro_stutter', 'Micro stutter', '%', 1, () => NaN],
+      ['heavy_stutter', 'Heavy stutter', '%', 1, () => NaN]
+    ]],
+    // normal VRAM level streaming swings (fast rises, small slow wobble)
+    [900, 50, [
+      ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => 90 + jit(t, 1, 3)],
+      ['gpu_power', 'GPU power', 'W', 0, (i, t) => 240 + jit(t, 2, 7)],
+      ['gpu_vram', 'GPU VRAM', 'MB', 0, (i, t) => 8200 + 300 * Math.sin(t * 0.02) + (t > 200 && t < 260 ? 1400 : 0) + (t > 500 && t < 560 ? 1200 : 0) + jit(t, 3, 20)],
+      ['ram_pct', 'RAM usage', '%', 1, (i, t) => 55 + 2 * Math.sin(t * 0.01) + jit(t, 4, 0.15)]
+    ]]
+  ];
+  for (let si = 0; si < scenarios.length; si++) {
+    const [durS, dt, defs] = scenarios[si];
+    const { T, S, cols, run } = makeSeries(Math.round(durS * 1000 / dt), dt, defs);
+    const res = detectWithOpts(T, S, cols, run, { sensitivity: 'balanced' });
+    assert(res.events.length === 0, 'normal scenario ' + si + ' produced ' + res.events.length +
+      ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+  }
+});
+
 test('timestamp jitter and short NaN holes are handled deterministically', () => {
   const drop = (t) => t >= 9000 && t < 10500;
   const base = makeSeries(400, 50, [
