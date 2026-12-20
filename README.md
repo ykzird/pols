@@ -160,6 +160,7 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 
 - `GET /` dashboard (brand/logo link back to home; runs rendered as a sortable table with tag filters, anomaly columns/filter chips and peer-baseline rate comparison; drop/import actions stay quiet until hover/focus; per-row compare checkboxes select up to two runs and enable the **Compare** button)
 - `GET /library` game-centric Library workspace (experimental; grouped sessions, client-side charts/anomaly summaries and Settings; `/` remains the default home)
+- `GET /favicon.ico`, `GET /icon.png`, `GET /wordmark.png` embedded brand assets (app icon / favicon and wordmark used by the hub pages)
 - `GET /compare?a=<id>&b=<id>` side-by-side run comparison page (A/B selectors + swap, summary metric table with Δ, anomaly events/episodes/high/rate and per-type event breakdown via the shared client-side detector, report links)
 - `GET /anomaly-core.js` shared anomaly detector core extracted from the report template at runtime (no-store; exposes `window.PolsAnomaly`)
 - `GET /api/runs` list runs with summaries
@@ -219,7 +220,7 @@ Requirements: **Zig 0.14.1** (no Go, no Visual Studio required). The build scrip
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-`build.ps1` copies `web\report.html`, `web\index.html`, `web\compare.html`, `web\games.html` and `web\library.html` into `src\` (so `@embedFile` can pick them up) and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
+`build.ps1` copies `web\report.html`, `web\index.html`, `web\compare.html`, `web\games.html` and `web\library.html` plus the brand assets (`assets\pulse-app-icon.ico`, `pulse-app-icon-256.png`, `pols-wordmark-640.png`) into `src\` (so `@embedFile` can pick them up), compiles `assets\pols.rc` with `zig rc` for the Windows executable/tray icon, and builds `bin\pols.exe` with `-O ReleaseSmall -fstrip`. If `bin\pols.exe` is still running, stop it first, then rebuild (otherwise the script writes the fresh build to `bin\pols.new.exe` and warns).
 
 Source layout:
 
@@ -247,6 +248,7 @@ Source layout:
 | `tools/import-check.mjs` | Dependency-free synthetic tests for `pols import` formats and `pols sanitize` |
 | `tools/games-check.mjs` | End-to-end tests for auto-tracked games (hub API, discovery, manual start, graceful shutdown, tray/autostart, supervisor start/stop) |
 | `tools/library-check.mjs` | End-to-end tests for Library routes, recording metadata, settings/autostart and optional headless Edge smoke |
+| `assets/` | Brand source images (`pulse-app-icon.png`, `pols-wordmark.png`), derived `.ico` / 256px / 640px assets and `pols.rc` resource script |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
 | `docs/AUTO_TRACKED_GAMES.md` | Auto-tracked games / automatic recording design, API, UI and testing contract |
 | `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |

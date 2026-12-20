@@ -221,6 +221,12 @@ cards/dividers), header `Settings`, description and `Changes save automatically`
 
 - New `web/library.html` source of truth; `build.ps1` copies it to `src/library.html` for
   `@embedFile`; `.gitignore` ignores `src/library.html`.
+- Brand assets live in `assets/`: `pulse-app-icon.png` / `pols-wordmark.png` are the source images,
+  with derived `pulse-app-icon.ico`, `pulse-app-icon-256.png` and `pols-wordmark-640.png`.
+  `build.ps1` copies the derived assets into `src/` and compiles `assets/pols.rc` with `zig rc` so
+  the executable and tray icon use the app icon. The hub serves `/favicon.ico`, `/icon.png` and
+  `/wordmark.png` from the embedded assets; hub pages use the wordmark, favicon and compact icon
+  (collapsed rail) consistently.
 - `src/hub.zig`: embed `library.html`; `GET /library` + `/library/`; `/api/settings*` routes and
   loopback guards; create/start settings pointer and pass to tray; open-data endpoint.
 - `src/settings.zig` (new); `src/tray.zig`/`src/autostart.zig`/`src/win.zig` updates; metadata in

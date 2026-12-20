@@ -349,6 +349,8 @@ hubTest('Library route, guards, local assets, copy rules and navigation links', 
       assert(html.includes(expected), `${route} missing ${expected}`);
     }
     assert(/settings/i.test(html) && /Start with Windows/i.test(html), `${route} missing Settings UI markers`);
+    assert(html.includes('/wordmark.png') && html.includes('/favicon.ico') && html.includes('/icon.png'),
+      `${route} missing brand assets`);
     const forbidden = ['\u2014', '\u2013', '\u00b7', '\u2022'];
     for (const char of forbidden) assert(!html.includes(char), `${route} contains forbidden separator ${JSON.stringify(char)}`);
     const protocolUrls = [...html.matchAll(/\bhttps?:\/\/[^\s"'<>)}]+/gi)].map(match => match[0]);
@@ -364,10 +366,29 @@ hubTest('Library route, guards, local assets, copy rules and navigation links', 
 
   const dash = await httpReq(hub.port, 'GET', '/');
   assert(dash.status === 200 && dash.text.includes('href="/library"'), 'dashboard missing Library link');
+  assert(dash.text.includes('/wordmark.png') && dash.text.includes('/favicon.ico'), 'dashboard missing brand assets');
   const games = await httpReq(hub.port, 'GET', '/games');
   assert(games.status === 200 && games.text.includes('href="/library"'), '/games missing Library link');
+  assert(games.text.includes('/wordmark.png') && games.text.includes('/favicon.ico'), '/games missing brand assets');
+  const compare = await httpReq(hub.port, 'GET', '/compare');
+  assert(compare.status === 200 && compare.text.includes('/wordmark.png') && compare.text.includes('/favicon.ico'),
+    '/compare missing brand assets');
   const badMethod = await httpReq(hub.port, 'POST', '/library');
   assert(badMethod.status === 405, `POST /library should be 405, got ${badMethod.status}: ${badMethod.text}`);
+
+  // Embedded brand assets (app icon / favicon / wordmark) are served locally.
+  const favicon = await httpReq(hub.port, 'GET', '/favicon.ico');
+  assert(favicon.status === 200, `GET /favicon.ico: ${favicon.status}`);
+  assert(/^image\/x-icon/i.test(String(favicon.headers['content-type'] || '')), `favicon content-type: ${favicon.headers['content-type']}`);
+  assert(favicon.raw.subarray(0, 4).equals(Buffer.from([0, 0, 1, 0])), 'favicon is not an ICO');
+  const icon = await httpReq(hub.port, 'GET', '/icon.png');
+  assert(icon.status === 200 && /^image\/png/i.test(String(icon.headers['content-type'] || '')), `GET /icon.png: ${icon.status} ${icon.headers['content-type']}`);
+  assert(icon.raw.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'icon is not a PNG');
+  const wordmark = await httpReq(hub.port, 'GET', '/wordmark.png');
+  assert(wordmark.status === 200 && /^image\/png/i.test(String(wordmark.headers['content-type'] || '')), `GET /wordmark.png: ${wordmark.status} ${wordmark.headers['content-type']}`);
+  assert(wordmark.raw.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'wordmark is not a PNG');
+  const assetPost = await httpReq(hub.port, 'POST', '/favicon.ico', { headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert(assetPost.status === 405, `POST /favicon.ico should be 405, got ${assetPost.status}`);
 });
 
 hubTest('Recording metadata upload/list/read/download roundtrip and legacy run compatibility', async hub => {
