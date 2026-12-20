@@ -7,6 +7,7 @@ New-Item -ItemType Directory -Force -Path $bin | Out-Null
 $src = Join-Path $root 'src'
 Copy-Item (Join-Path $root 'web\report.html') (Join-Path $src 'report.html') -Force
 Copy-Item (Join-Path $root 'web\index.html') (Join-Path $src 'index.html') -Force
+Copy-Item (Join-Path $root 'web\compare.html') (Join-Path $src 'compare.html') -Force
 
 # 2) locate Zig (0.14.x)
 $zig = $env:ZIG

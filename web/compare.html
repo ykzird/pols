@@ -1,0 +1,606 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=">
+<title>Pols Hub — Compare runs</title>
+<style>
+:root{--bg:#080a0f;--panel:#10141d;--panel2:#151a25;--line:#232a38;--text:#e8edf7;--muted:#8290a8;--accent:#ff5c4d;--accent2:#5ec8ff;--chip:#1a2130}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:'Segoe UI',Inter,ui-sans-serif,system-ui,-apple-system,Arial,sans-serif;min-height:100vh}
+body{background:radial-gradient(1000px 380px at 8% -14%,rgba(255,92,77,.10),transparent 60%),radial-gradient(850px 340px at 100% -14%,rgba(94,200,255,.08),transparent 55%),var(--bg);background-attachment:fixed}
+a{color:var(--accent2);text-decoration:none}
+a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+header{display:flex;align-items:center;gap:14px;padding:16px 24px;border-bottom:1px solid var(--line);background:rgba(8,10,15,.86);backdrop-filter:blur(10px);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:inherit;padding:4px 10px 4px 4px;margin:-4px 0;border-radius:10px;transition:.15s;min-width:0}
+.brand:hover{background:rgba(255,255,255,.035);text-decoration:none}
+.brand:hover .logo{transform:scale(1.06);box-shadow:0 0 24px rgba(255,92,77,.65)}
+.brand:focus-visible{outline:2px solid rgba(255,92,77,.65);outline-offset:2px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,var(--accent),#ff9d4d);box-shadow:0 0 18px rgba(255,92,77,.45);display:grid;place-items:center;font-weight:700;color:#160604;transition:.15s;flex:none}
+.brand h1{font-size:18px;margin:0;font-weight:650;white-space:nowrap}
+.brand small{display:block;color:var(--muted);font-weight:400;font-size:11px;white-space:nowrap}
+header .sp{flex:1}
+.htitle{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);font-weight:600;white-space:nowrap}
+.back{appearance:none;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:7px 12px;border-radius:8px;font-size:12px;cursor:pointer;text-decoration:none;transition:.15s;white-space:nowrap}
+.back:hover{border-color:#3d4a61;background:#1b2231;text-decoration:none}
+main{max-width:1180px;margin:0 auto;padding:18px 24px 64px}
+[hidden]{display:none!important}
+
+.picker{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:12px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px}
+.pick{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1 1 260px}
+.pick label{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);font-weight:600}
+.pick label .tag{display:inline-block;margin-right:6px;padding:0 6px;border-radius:999px;border:1px solid var(--line);letter-spacing:0;font-size:10px;line-height:1.5}
+.tag.a{color:#ffb0a6;border-color:rgba(255,92,77,.45);background:rgba(255,92,77,.09)}
+.tag.b{color:#a9e0ff;border-color:rgba(94,200,255,.42);background:rgba(94,200,255,.08)}
+.pick select{appearance:none;width:100%;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.pick select:hover{border-color:#3d4a61}
+.swap{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:8px 11px;border-radius:8px;font:inherit;font-size:13px;cursor:pointer;transition:.15s;line-height:1.2}
+.swap:hover{border-color:#3d4a61;background:#1b2231}
+
+.notice{border:1px solid var(--line);border-left:3px solid var(--accent);background:var(--panel);border-radius:8px;padding:12px 14px;font-size:13px;color:#dbe3f1;margin:0 0 18px;line-height:1.45}
+.notice.error{border-left-color:#fb7185;color:#ffd5da}
+.notice.info{border-left-color:var(--accent2);color:#d7effc}
+.notice code{font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;font-size:12px;background:var(--chip);border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#e8edf7}
+
+.runs-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 22px}
+.run-card{padding:14px 16px;min-width:0}
+.run-card + .run-card{border-left:1px solid var(--line)}
+.run-card .rlabel{display:flex;align-items:center;gap:8px;font-size:10.5px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted);font-weight:600;margin-bottom:6px}
+.run-card .rlabel .tag{display:inline-block;padding:0 7px;border-radius:999px;border:1px solid var(--line);letter-spacing:0;font-size:10px;line-height:1.6}
+.run-card .rlabel .tag.a{color:#ffb0a6;border-color:rgba(255,92,77,.45);background:rgba(255,92,77,.09)}
+.run-card .rlabel .tag.b{color:#a9e0ff;border-color:rgba(94,200,255,.42);background:rgba(94,200,255,.08)}
+.run-card .rname{font-size:15px;font-weight:650;color:#f1f5fd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run-card .rid{font-size:11px;color:#65728a;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Consolas,'Cascadia Mono',ui-monospace,monospace}
+.run-card .rmeta{font-size:11.5px;color:var(--muted);margin-top:7px;display:flex;gap:10px;flex-wrap:wrap}
+.run-card .rlink{display:inline-flex;align-items:center;gap:5px;margin-top:9px;font-size:12px}
+
+.sec{font-size:12px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:0 0 8px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sec .sub{font-size:10.5px;letter-spacing:.2px;text-transform:none;color:#7c8aa2;font-weight:500}
+.tablewrap{overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:0 0 24px;-webkit-overflow-scrolling:touch}
+table.cmp{width:100%;border-collapse:collapse;min-width:560px;font-size:12.5px;font-variant-numeric:tabular-nums}
+table.cmp th{font-size:10.5px;text-transform:uppercase;letter-spacing:.7px;color:#6f7e96;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;background:transparent}
+table.cmp th.num,table.cmp td.num{text-align:right}
+table.cmp td{padding:9px 12px;border-bottom:1px solid rgba(35,42,56,.62);color:#d7e0ef;white-space:nowrap;vertical-align:middle}
+table.cmp tbody tr:last-child td{border-bottom:0}
+table.cmp tbody tr:hover{background:rgba(255,255,255,.024)}
+table.cmp td.metric{color:#aab7cd;font-weight:500;white-space:normal;min-width:130px}
+table.cmp td.side{color:#f1f5fd}
+table.cmp td.side.a b{color:#ffd2cc;font-weight:650}
+table.cmp td.side.b b{color:#c9ecff;font-weight:650}
+table.cmp td.delta{color:#9fb0c9}
+table.cmp td.delta.diff{color:#ffb0a6}
+table.cmp td.delta.same{color:#63718a}
+table.cmp td.delta.zero{color:#7c8aa2}
+table.cmp th.col-a{color:#e6a9a2}
+table.cmp th.col-b{color:#9fd8f5}
+table.cmp td .tyid{display:block;font-size:10px;color:#63718a;font-family:Consolas,'Cascadia Mono',ui-monospace,monospace;margin-top:1px}
+table.cmp td.pending{color:#7c8aa2}
+table.cmp td.err{color:#fb7185;white-space:normal}
+table.cmp td.emptyrow{text-align:center;color:var(--muted);padding:20px 12px}
+.hi{font-size:10px;font-weight:500;padding:1px 6px;border-radius:999px;border:1px solid rgba(255,92,77,.42);background:rgba(255,92,77,.09);color:#ffb0a6;line-height:1.4;margin-left:5px}
+.statusline{font-size:11.5px;color:var(--muted);margin:0 0 10px;min-height:16px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:720px){
+  main{padding:14px 14px 48px}
+  header{padding:12px 14px}
+  .runs-head{grid-template-columns:1fr}
+  .run-card + .run-card{border-left:0;border-top:1px solid var(--line)}
+  .htitle{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/" title="Pols Hub — home" aria-label="Pols Hub home">
+    <div class="logo">P</div>
+    <div><h1>Pols Hub</h1><small>local telemetry run uploads &amp; reports</small></div>
+  </a>
+  <span class="htitle">Compare runs</span>
+  <div class="sp"></div>
+  <a class="back" href="/" id="backLink">← Back to hub</a>
+</header>
+<main>
+  <div class="picker" id="picker">
+    <div class="pick">
+      <label for="selA"><span class="tag a">A</span>Run A</label>
+      <select id="selA" aria-label="Run A"></select>
+    </div>
+    <button type="button" class="swap" id="swapBtn" title="Swap A and B" aria-label="Swap run A and run B">⇄</button>
+    <div class="pick">
+      <label for="selB"><span class="tag b">B</span>Run B</label>
+      <select id="selB" aria-label="Run B"></select>
+    </div>
+  </div>
+
+  <div class="notice error" id="error" role="alert" hidden></div>
+
+  <div id="loading" class="notice info" role="status" aria-live="polite" hidden>Loading runs…</div>
+
+  <div id="compareMain" hidden>
+    <div class="runs-head" id="runsHead"></div>
+
+    <h2 class="sec">Summary <span class="sub">Δ = B − A</span></h2>
+    <div class="tablewrap">
+      <table class="cmp" id="summaryTable">
+        <caption class="sr-only">Run metadata and performance summary comparison</caption>
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col" class="num col-a" id="sumHeadA">Run A</th>
+            <th scope="col" class="num col-b" id="sumHeadB">Run B</th>
+            <th scope="col" class="num">Δ / diff</th>
+          </tr>
+        </thead>
+        <tbody id="summaryBody"></tbody>
+      </table>
+    </div>
+
+    <h2 class="sec">Anomalies <span class="sub">balanced sensitivity · Δ = B − A</span></h2>
+    <div class="statusline" id="anStatus" role="status" aria-live="polite"></div>
+    <div class="tablewrap">
+      <table class="cmp" id="anomalyTable">
+        <caption class="sr-only">Anomaly event summary comparison</caption>
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col" class="num col-a" id="anHeadA">Run A</th>
+            <th scope="col" class="num col-b" id="anHeadB">Run B</th>
+            <th scope="col" class="num">Δ</th>
+          </tr>
+        </thead>
+        <tbody id="anomalyBody"></tbody>
+      </table>
+    </div>
+
+    <h2 class="sec">Events by type <span class="sub">event counts · Δ = B − A</span></h2>
+    <div class="tablewrap">
+      <table class="cmp" id="typesTable">
+        <caption class="sr-only">Anomaly events by type comparison</caption>
+        <thead>
+          <tr>
+            <th scope="col">Type</th>
+            <th scope="col" class="num col-a">Run A</th>
+            <th scope="col" class="num col-b">Run B</th>
+            <th scope="col" class="num">Δ</th>
+          </tr>
+        </thead>
+        <tbody id="typesBody"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script src="/anomaly-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const has = v => v !== null && v !== undefined && typeof v !== 'boolean' && isFinite(v);
+const fmtN = (v, d = 1) => !has(v) ? '—' : (+v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtDur = ms => { ms = Math.max(0, +ms || 0); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0'); };
+const fmtDurSigned = d => { const sign = d > 0 ? '+' : d < 0 ? '−' : ''; return sign + fmtDur(Math.abs(d)); };
+const fmtWhen = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); return d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+const SOURCE_DEFS = [
+  { source: 'amd-adrenalin', txt: 'Adrenalin log' },
+  { source: 'msi-afterburner', txt: 'Afterburner' },
+  { source: 'hwinfo', txt: 'HWiNFO' },
+  { source: 'presentmon', txt: 'PresentMon' },
+  { source: 'capframex', txt: 'CapFrameX' },
+  { source: 'pols', txt: 'Pols poller' },
+];
+const srcName = r => { const s = r && r.source ? String(r.source) : ''; const d = SOURCE_DEFS.find(x => x.source === s); return d ? d.txt : (s || '—'); };
+const signedNum = (d, digits, unit) => {
+  if (!has(d)) return '—';
+  const sign = d > 0 ? '+' : d < 0 ? '−' : '';
+  return sign + fmtN(Math.abs(d), digits) + (unit || '');
+};
+const runIdSafe = id => { const s = String(id == null ? '' : id).trim(); return s; };
+const reportHref = id => '/run/' + encodeURIComponent(id);
+
+const SUMMARY_ROWS = [
+  { key: 'label', label: 'Label', kind: 'text', get: r => r.label || r.id || '—' },
+  { key: 'id', label: 'ID', kind: 'text', get: r => r.id || '—' },
+  { key: 'source', label: 'Source', kind: 'text', get: r => srcName(r) },
+  { key: 'startedAt', label: 'Started', kind: 'text', get: r => fmtWhen(r.startedAt) },
+  { key: 'durationMs', label: 'Duration', kind: 'num', get: r => has(r.durationMs) ? +r.durationMs : null, fmt: v => fmtDur(v), deltaFmt: d => fmtDurSigned(d) },
+  { key: 'sampleCount', label: 'Samples', kind: 'num', get: r => has(r.sampleCount) ? +r.sampleCount : null, fmt: v => Math.round(v).toLocaleString(), deltaFmt: d => signedNum(d, 0, '') },
+  { key: 'fpsAvg', label: 'Avg FPS', kind: 'num', metric: true, digits: 1, unit: '' },
+  { key: 'fps1Low', label: '1% low', kind: 'num', metric: true, digits: 1, unit: '' },
+  { key: 'gpuUsageAvg', label: 'GPU avg', kind: 'num', metric: true, digits: 0, unit: '%' },
+  { key: 'gpuTempMax', label: 'GPU temp max', kind: 'num', metric: true, digits: 0, unit: '°C' },
+  { key: 'gpuPowerAvg', label: 'GPU power avg', kind: 'num', metric: true, digits: 0, unit: ' W' },
+  { key: 'gpuVramMax', label: 'GPU VRAM max', kind: 'num', metric: true, digits: 0, unit: ' MB' },
+  { key: 'cpuUsageAvg', label: 'CPU avg', kind: 'num', metric: true, digits: 0, unit: '%' },
+  { key: 'ramPctAvg', label: 'RAM avg', kind: 'num', metric: true, digits: 0, unit: '%' },
+];
+
+function rowValue(row, r) {
+  if (!row.metric) return row.get(r);
+  const s = (r && r.summary) || {};
+  return has(s[row.key]) ? +s[row.key] : null;
+}
+function rowFormat(row, v) {
+  if (row.kind === 'text') return (v === null || v === undefined || v === '') ? '—' : String(v);
+  if (!has(v)) return '—';
+  if (row.fmt) return row.fmt(v);
+  return fmtN(v, row.digits == null ? 0 : row.digits) + (row.unit || '');
+}
+function rowDelta(row, va, vb) {
+  if (row.kind === 'text') {
+    const sa = (va === null || va === undefined) ? '' : String(va), sb = (vb === null || vb === undefined) ? '' : String(vb);
+    if (sa === '—' || sb === '—' || sa === '' || sb === '') return { text: '—', cls: 'zero' };
+    if (sa === sb) return { text: 'same', cls: 'same' };
+    return { text: 'differs', cls: 'diff' };
+  }
+  if (!has(va) || !has(vb)) return { text: '—', cls: 'zero' };
+  const d = +vb - +va;
+  if (d === 0) return { text: row.deltaFmt ? row.deltaFmt(0) : '0', cls: 'zero' };
+  const text = row.deltaFmt ? row.deltaFmt(d) : signedNum(d, row.digits == null ? 0 : row.digits, row.unit || '');
+  return { text, cls: d > 0 ? 'diff' : 'diff' };
+}
+
+// ---------- anomaly comparison (same detector core served by /anomaly-core.js) ----------
+const ANOMALY_SENSITIVITY = 'balanced';
+function parsePolsBuffer(buf) {
+  if (!(buf instanceof ArrayBuffer)) throw new Error('invalid recording buffer');
+  const len = buf.byteLength;
+  if (len < 20) throw new Error('file too short');
+  const bytes = new Uint8Array(buf);
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (magic !== 'POLS' && magic !== 'NPF1') throw new Error('not a Pols recording');
+  const dv = new DataView(buf);
+  const hlen = dv.getUint32(8, true);
+  const n = dv.getUint32(12, true);
+  const nc = dv.getUint16(16, true);
+  if (hlen === 0 || 20 + hlen > len) throw new Error('corrupt header length');
+  if (n > 50000000) throw new Error('sample count too large');
+  const rec = 4 + nc * 4;
+  const off = 20 + hlen;
+  if (off + n * rec > len) throw new Error('truncated recording');
+  let header;
+  try {
+    header = JSON.parse(new TextDecoder('utf-8').decode(bytes.subarray(20, 20 + hlen)));
+  } catch (e) {
+    throw new Error('corrupt header JSON');
+  }
+  if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('corrupt header');
+  const rawCols = Array.isArray(header.columns) ? header.columns : [];
+  const cols = rawCols.map((c, i) => (c && typeof c === 'object' && typeof c.key === 'string') ? c : { key: '__col' + i, label: '' });
+  const T = new Float64Array(n);
+  const S = cols.map(() => new Float64Array(n));
+  for (let i = 0; i < n; i++) {
+    const p = off + i * rec;
+    T[i] = dv.getUint32(p, true);
+    for (let c = 0; c < cols.length; c++) {
+      S[c][i] = c < nc ? dv.getFloat32(p + 4 + c * 4, true) : NaN;
+    }
+  }
+  return { T, S, cols, header, n };
+}
+
+function summarizeAnomalies(parsed, core) {
+  const { T, S, cols, header, n } = parsed;
+  const res = core.detectAnomalies(T, S, cols, header, { sensitivity: ANOMALY_SENSITIVITY });
+  const events = Array.isArray(res && res.events) ? res.events : [];
+  core.anScoreEvents(events);
+  const episodes = core.anBuildEpisodes(events, T);
+  let high = 0, med = 0, low = 0, peakImpact = 0;
+  const typeMap = new Map();
+  for (const ev of events) {
+    if (ev.severity === 'high') high++;
+    else if (ev.severity === 'med') med++;
+    else if (ev.severity === 'low') low++;
+    const t = typeMap.get(ev.type) || { type: ev.type, title: ev.title || ev.type, count: 0 };
+    t.count++;
+    typeMap.set(ev.type, t);
+    if (has(ev.impact) && ev.impact > peakImpact) peakImpact = ev.impact;
+  }
+  const types = Array.from(typeMap.values()).sort((a, b) => b.count - a.count || String(a.type).localeCompare(String(b.type)));
+  for (const ep of episodes) if (has(ep.impact) && ep.impact > peakImpact) peakImpact = ep.impact;
+  const span = T.length > 1 ? Math.max(0, T[T.length - 1] - T[0]) : 0;
+  const hdrDur = has(header.durationMs) && +header.durationMs > 0 ? +header.durationMs : 0;
+  const durationMs = hdrDur > 0 ? hdrDur : span;
+  const effectiveMs = durationMs > 0 ? Math.max(1000, durationMs) : 0;
+  const eventsPerHour = effectiveMs > 0 ? events.length / (effectiveMs / 3600000) : 0;
+  return {
+    status: 'ready', events: events.length, episodes: episodes.length,
+    high, med, low, eventsPerHour, peakImpact, types, durationMs, sampleCount: n
+  };
+}
+
+async function analyzeRun(run) {
+  try {
+    const core = window.PolsAnomaly;
+    if (!core || typeof core.detectAnomalies !== 'function' || typeof core.anScoreEvents !== 'function' || typeof core.anBuildEpisodes !== 'function') {
+      throw new Error('anomaly detector unavailable');
+    }
+    const resp = await fetch('/api/runs/' + encodeURIComponent(run.id) + '/pols', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('download failed (' + resp.status + ')');
+    const buf = await resp.arrayBuffer();
+    return summarizeAnomalies(parsePolsBuffer(buf), core);
+  } catch (e) {
+    return { status: 'error', error: e && e.message ? e.message : String(e) };
+  }
+}
+
+const AN_ROWS = [
+  { key: 'events', label: 'Events', digits: 0, unit: '' },
+  { key: 'episodes', label: 'Episodes', digits: 0, unit: '' },
+  { key: 'high', label: 'High severity', digits: 0, unit: '', badge: true },
+  { key: 'med', label: 'Medium severity', digits: 0, unit: '' },
+  { key: 'low', label: 'Low severity', digits: 0, unit: '' },
+  { key: 'eventsPerHour', label: 'Events / hour', digits: 1, unit: '/h' },
+  { key: 'peakImpact', label: 'Peak impact', digits: 0, unit: '/100' },
+];
+
+// ---------- page state ----------
+let allRuns = [];
+let idA = '';
+let idB = '';
+let runA = null, runB = null;
+let loadSeq = 0;
+let anToken = 0;
+let anStateA = { status: 'idle' }, anStateB = { status: 'idle' };
+
+function setError(msg) {
+  const el = $('error');
+  if (!msg) { el.hidden = true; el.textContent = ''; return; }
+  el.textContent = msg;
+  el.hidden = false;
+}
+function setLoading(on) {
+  $('loading').hidden = !on;
+  if (on) $('compareMain').hidden = true;
+}
+function updateUrl() {
+  const q = new URLSearchParams();
+  if (idA) q.set('a', idA);
+  if (idB) q.set('b', idB);
+  const qs = q.toString();
+  try {
+    history.replaceState(null, '', '/compare' + (qs ? '?' + qs : ''));
+  } catch (e) { /* ignore */ }
+}
+function populateSelect(sel, selectedId, otherId) {
+  const prev = sel.value;
+  sel.innerHTML = '';
+  const ph = document.createElement('option');
+  ph.value = '';
+  ph.textContent = allRuns.length ? 'Select a run…' : 'No runs available';
+  sel.appendChild(ph);
+  let found = false;
+  const opts = allRuns.slice();
+  if (selectedId && !opts.some(r => r.id === selectedId)) {
+    opts.unshift({ id: selectedId, label: selectedId, startedAt: '' });
+  }
+  opts.forEach(r => {
+    const o = document.createElement('option');
+    o.value = r.id;
+    const when = r.startedAt ? fmtWhen(r.startedAt) : '';
+    o.textContent = (r.label || r.id) + ' — ' + r.id + (when ? ' · ' + when : '');
+    if (r.id === selectedId) { o.selected = true; found = true; }
+    sel.appendChild(o);
+  });
+  if (!found || !selectedId) sel.value = selectedId || prev || '';
+}
+
+function renderPicker() {
+  populateSelect($('selA'), idA);
+  populateSelect($('selB'), idB);
+}
+
+function renderHeader() {
+  const card = side => {
+    const r = side === 'a' ? runA : runB;
+    const tag = side === 'a' ? 'a' : 'b';
+    const cls = side === 'a' ? 'a' : 'b';
+    const label = r.label || r.id;
+    return `<div class="run-card">
+      <div class="rlabel"><span class="tag ${tag}">${side.toUpperCase()}</span> ${cls === 'a' ? 'Run A' : 'Run B'}</div>
+      <div class="rname" title="${escapeHtml(label)}">${escapeHtml(label)}</div>
+      <div class="rid" title="${escapeHtml(r.id)}">${escapeHtml(r.id)}</div>
+      <div class="rmeta"><span>${escapeHtml(srcName(r))}</span><span>${escapeHtml(fmtWhen(r.startedAt))}</span><span>${escapeHtml(fmtDur(r.durationMs))}</span></div>
+      <a class="rlink" href="${escapeHtml(reportHref(r.id))}">Open report →</a>
+    </div>`;
+  };
+  $('runsHead').innerHTML = card('a') + card('b');
+  $('sumHeadA').textContent = 'A · ' + (runA.label || runA.id);
+  $('sumHeadB').textContent = 'B · ' + (runB.label || runB.id);
+  $('anHeadA').textContent = 'A · ' + (runA.label || runA.id);
+  $('anHeadB').textContent = 'B · ' + (runB.label || runB.id);
+}
+
+function renderSummary() {
+  const rows = SUMMARY_ROWS.map(row => {
+    const va = rowValue(row, runA), vb = rowValue(row, runB);
+    const d = rowDelta(row, va, vb);
+    return `<tr>
+      <td class="metric">${escapeHtml(row.label)}</td>
+      <td class="num side a" title="${escapeHtml(rowFormat(row, va))}">${escapeHtml(rowFormat(row, va))}</td>
+      <td class="num side b" title="${escapeHtml(rowFormat(row, vb))}">${escapeHtml(rowFormat(row, vb))}</td>
+      <td class="num delta ${d.cls}">${escapeHtml(d.text)}</td>
+    </tr>`;
+  }).join('');
+  $('summaryBody').innerHTML = rows;
+}
+
+function anCell(st, key, row) {
+  if (st.status === 'error') return `<td class="num err">Failed: ${escapeHtml(st.error || 'unknown error')}</td>`;
+  if (st.status !== 'ready') return `<td class="num pending">Analyzing…</td>`;
+  if (row.key === 'peakImpact') return `<td class="num side ${key}">${escapeHtml(Math.round(st.peakImpact || 0) + '/100')}</td>`;
+  if (row.badge && key === 'a' && st.high > 0) return `<td class="num side a"><b>${st.high}</b><span class="hi">high</span></td>`;
+  if (row.badge && key === 'b' && st.high > 0) return `<td class="num side b"><b>${st.high}</b><span class="hi">high</span></td>`;
+  if (row.key === 'eventsPerHour') return `<td class="num side ${key}"><b>${escapeHtml(fmtN(st.eventsPerHour, 1))}/h</b></td>`;
+  return `<td class="num side ${key}"><b>${escapeHtml(String(st[row.key]))}</b></td>`;
+}
+
+function anDeltaCell(a, b, row) {
+  if (!a || !b || a.status !== 'ready' || b.status !== 'ready') return `<td class="num delta zero">—</td>`;
+  const va = a[row.key], vb = b[row.key];
+  if (!has(va) || !has(vb)) return `<td class="num delta zero">—</td>`;
+  const d = +vb - +va;
+  const digits = row.key === 'eventsPerHour' ? 1 : 0;
+  const text = signedNum(d, digits, row.key === 'eventsPerHour' ? '/h' : (row.key === 'peakImpact' ? '/100' : ''));
+  return `<td class="num delta ${d === 0 ? 'zero' : 'diff'}">${escapeHtml(text)}</td>`;
+}
+
+function renderAnomalies() {
+  const sa = anStateA, sb = anStateB;
+  let statusText = '';
+  const errs = [];
+  if (sa.status === 'error') errs.push('Run A: ' + sa.error);
+  if (sb.status === 'error') errs.push('Run B: ' + sb.error);
+  if (sa.status === 'loading' || sb.status === 'loading' || sa.status === 'idle' || sb.status === 'idle') statusText = 'Analyzing runs for anomalies…';
+  else if (errs.length) statusText = 'Anomaly analysis failed — ' + errs.join(' · ');
+  else statusText = 'Analysis complete.';
+  $('anStatus').textContent = statusText;
+  $('anStatus').style.color = errs.length ? '#fb7185' : '';
+
+  const rows = AN_ROWS.map(row => `<tr>
+    <td class="metric">${escapeHtml(row.label)}</td>
+    ${anCell(sa, 'a', row)}
+    ${anCell(sb, 'b', row)}
+    ${anDeltaCell(sa, sb, row)}
+  </tr>`).join('');
+  $('anomalyBody').innerHTML = rows;
+
+  const readyA = sa.status === 'ready', readyB = sb.status === 'ready';
+  if (!readyA || !readyB) {
+    let msg;
+    if (sa.status === 'error' || sb.status === 'error') {
+      msg = 'Per-type breakdown unavailable: ' + errs.join(' · ');
+    } else {
+      msg = 'Analyzing events by type…';
+    }
+    $('typesBody').innerHTML = `<tr><td colspan="4" class="${sa.status === 'error' || sb.status === 'error' ? 'err' : 'pending'}" style="text-align:center">${escapeHtml(msg)}</td></tr>`;
+    return;
+  }
+  const map = new Map();
+  const add = (types, slot) => (types || []).forEach(t => {
+    const key = String(t.type);
+    const e = map.get(key) || { type: key, title: t.title || key, a: 0, b: 0 };
+    e[slot] += +t.count || 0;
+    if (t.title && (!e.title || e.title === key)) e.title = t.title;
+    map.set(key, e);
+  });
+  add(sa.types, 'a');
+  add(sb.types, 'b');
+  const list = Array.from(map.values()).sort((x, y) => Math.max(y.a, y.b) - Math.max(x.a, x.b) || String(x.type).localeCompare(String(y.type)));
+  if (!list.length) {
+    $('typesBody').innerHTML = '<tr><td colspan="4" class="emptyrow">No anomaly events detected in either run.</td></tr>';
+    return;
+  }
+  $('typesBody').innerHTML = list.map(e => {
+    const d = e.b - e.a;
+    const title = e.title || e.type;
+    const label = title !== e.type ? `${escapeHtml(title)}<span class="tyid">${escapeHtml(e.type)}</span>` : escapeHtml(e.type);
+    return `<tr>
+      <td class="metric">${label}</td>
+      <td class="num side a"><b>${e.a}</b></td>
+      <td class="num side b"><b>${e.b}</b></td>
+      <td class="num delta ${d === 0 ? 'zero' : 'diff'}">${escapeHtml(signedNum(d, 0, ''))}</td>
+    </tr>`;
+  }).join('');
+}
+
+function startAnomalies(runAA, runBB) {
+  const token = ++anToken;
+  anStateA = { status: 'loading' };
+  anStateB = { status: 'loading' };
+  renderAnomalies();
+  analyzeRun(runAA).then(res => {
+    if (token !== anToken) return;
+    anStateA = res;
+    renderAnomalies();
+  });
+  analyzeRun(runBB).then(res => {
+    if (token !== anToken) return;
+    anStateB = res;
+    renderAnomalies();
+  });
+}
+
+async function fetchRunInfo(id) {
+  let resp;
+  try {
+    resp = await fetch('/api/runs/' + encodeURIComponent(id), { cache: 'no-store' });
+  } catch (e) {
+    throw new Error('Cannot reach hub: ' + (e && e.message ? e.message : String(e)));
+  }
+  if (resp.status === 404) throw new Error('Run not found: "' + id + '" (404). It may have been deleted.');
+  if (!resp.ok) throw new Error('Could not load run "' + id + '" (HTTP ' + resp.status + ').');
+  try {
+    return await resp.json();
+  } catch (e) {
+    throw new Error('Invalid run data for "' + id + '".');
+  }
+}
+
+async function loadCompare() {
+  const seq = ++loadSeq;
+  runA = null; runB = null;
+  setError('');
+  $('compareMain').hidden = true;
+  if (!idA || !idB) {
+    $('loading').hidden = true;
+    if (idA || idB) {
+      setError('Select both Run A and Run B to compare. Missing ' + (!idA ? 'Run A' : 'Run B') + '.');
+    } else {
+      setError('Missing run selection. Open this page as /compare?a=<runA>&b=<runB>, or choose two runs above.');
+    }
+    return;
+  }
+  setLoading(true);
+  try {
+    const [ra, rb] = await Promise.all([fetchRunInfo(idA), fetchRunInfo(idB)]);
+    if (seq !== loadSeq) return;
+    runA = ra; runB = rb;
+    setLoading(false);
+    $('compareMain').hidden = false;
+    renderHeader();
+    renderSummary();
+    startAnomalies(runA, runB);
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    setLoading(false);
+    setError(e && e.message ? e.message : String(e));
+  }
+}
+
+async function loadRunsForPicker() {
+  try {
+    const resp = await fetch('/api/runs', { cache: 'no-store' });
+    if (!resp.ok) return;
+    const data = await resp.json();
+    allRuns = Array.isArray(data.runs) ? data.runs : [];
+  } catch (e) { allRuns = []; }
+  renderPicker();
+}
+
+// ---------- wiring ----------
+const params = new URLSearchParams(location.search);
+idA = runIdSafe(params.get('a'));
+idB = runIdSafe(params.get('b'));
+renderPicker();
+loadCompare();
+loadRunsForPicker();
+
+$('selA').addEventListener('change', e => {
+  idA = runIdSafe(e.target.value);
+  updateUrl();
+  loadCompare();
+});
+$('selB').addEventListener('change', e => {
+  idB = runIdSafe(e.target.value);
+  updateUrl();
+  loadCompare();
+});
+$('swapBtn').addEventListener('click', () => {
+  const t = idA; idA = idB; idB = t;
+  renderPicker();
+  updateUrl();
+  loadCompare();
+});
+</script>
+</body>
+</html>
