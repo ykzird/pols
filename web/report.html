@@ -508,6 +508,17 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
       return smoothMs.has(key) ? smoothArr(key, src) : src;
     };
     const hasKey = key => virtArr.has(key) || colIdx[key] !== undefined;
+    const hasFiniteKey = key => {
+      const ci = colIdx[key];
+      if (ci === undefined) return false;
+      const a = S[ci];
+      for (let i = 0; i < N; i++) { const v = a[i]; if (v === v && isFinite(v)) return true; }
+      return false;
+    };
+    // Adrenalin imports carry sparse per-second stutter telemetry. When any of those
+    // columns actually has data, do not also detect stutter from frame_ms (which on
+    // Pols 20 Hz runs is just the reciprocal of fps) to avoid double-counting.
+    const sparseStutterData = ['frametime', 'micro_stutter', 'heavy_stutter'].some(hasFiniteKey);
 
     const medianRange = (arr, from, to) => {
       let n = 0;
@@ -602,9 +613,27 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
         const sorted = vals.subarray(0, n).sort();
         const med = (n & 1) ? sorted[n >> 1] : (sorted[(n >> 1) - 1] + sorted[n >> 1]) / 2;
         base[k] = med;
-        for (let j = 0; j < n; j++) vals[j] = Math.abs(vals[j] - med);
-        const ad = vals.subarray(0, n).sort();
-        mad[k] = (n & 1) ? ad[n >> 1] : (ad[(n >> 1) - 1] + ad[n >> 1]) / 2;
+        // MAD from the already-sorted window without sorting deviations again: the two
+        // sides of the median yield ascending absolute-deviation lists that can be merged.
+        const half = n >> 1;
+        const odd = n & 1;
+        let iL = half - 1, iR = odd ? half + 1 : half;
+        let zeroPending = !!odd;
+        const k1 = (n - 1) >> 1, k2 = n >> 1;
+        let idx = 0, v1 = 0, v2 = 0;
+        while (idx <= k2) {
+          let dv;
+          if (zeroPending) { dv = 0; zeroPending = false; }
+          else if (iL >= 0 && iR < n) {
+            const dl = med - sorted[iL], dr = sorted[iR] - med;
+            if (dl <= dr) { dv = dl; iL--; } else { dv = dr; iR++; }
+          } else if (iL >= 0) { dv = med - sorted[iL]; iL--; }
+          else { dv = sorted[iR] - med; iR++; }
+          if (idx === k1) v1 = dv;
+          if (idx === k2) { v2 = dv; break; }
+          idx++;
+        }
+        mad[k] = odd ? v1 : (v1 + v2) / 2;
       }
       return { base, mad };
     }
@@ -659,6 +688,18 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
       { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(500, dt), requireGpuActive: true },
       { key: 'hotspot_delta', kind: 'spike', type: 'cooling_anomaly', activeFloor: 5, activeFrac: 0, absMin: 8, rel: 0.25, minDurMs: Math.max(500, dt), requireGpuActive: true }
     ];
+    if (!sparseStutterData && hasKey('frame_ms')) {
+      // Pols 20 Hz runs have only fps + frame_ms (reciprocals); detect brief frame-time
+      // hitches directly on frame_ms. 1 s block medians give a hitch-resistant baseline;
+      // require 3 flagged samples and a >=~100 ms span so isolated jitter is never an event.
+      // singlePass: a short hitch does not shift +/-20 s rolling medians, so skip re-baselining.
+      SIGNALS.push({
+        key: 'frame_ms', kind: 'spike', type: 'stutter',
+        activeFloor: 2, activeFrac: 0.15, absMin: 12, rel: 0.80,
+        minDurMs: Math.max(100, dt * 2.1), minFlagSamples: 3,
+        finiteBridgeMs: 0, nanBridgeMs: dt * 2.5, bracketFrac: 1.5, singlePass: true
+      });
+    }
     function colMeta(key) {
       if (virtMeta.has(key)) return virtMeta.get(key);
       const c = cols[colIdx[key]];
@@ -751,20 +792,26 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
           const v = arr[i];
           if (v === v && isFinite(v)) {
             // bridge a brief finite recovery (jittery FPS samples) within a few sample intervals
-            const lim = Math.min(BRIDGE_MS, dt * 4.01);
+            const lim = sig.finiteBridgeMs !== undefined ? sig.finiteBridgeMs : Math.min(BRIDGE_MS, dt * 4.01);
             let j = i + 1;
             while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && (T[j] - T[last]) <= lim) j++;
             if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= lim) { last = j; i = j + 1; continue; }
             break; // finite normal value ends the run
           }
+          const nanLim = sig.nanBridgeMs !== undefined ? sig.nanBridgeMs : BRIDGE_MS;
           let j = i + 1; while (j < N && sessionOf[j] === sessionOf[j - 1] && !flag[j] && !(arr[j] === arr[j] && isFinite(arr[j]))) j++;
-          if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= BRIDGE_MS) { last = j; i = j + 1; continue; }
+          if (j < N && sessionOf[j] === sessionOf[j - 1] && flag[j] && (T[j] - T[last]) <= nanLim) { last = j; i = j + 1; continue; }
           break;
         }
         const e = last;
         if (sessionOf[s] !== sessionOf[e]) continue;
         const runDur = (T[e] - T[s]) + dt;
         if (runDur < sig.minDurMs - 1e-6) continue;
+        if (sig.minFlagSamples) {
+          let flagN = 0;
+          for (let j = s; j <= e; j++) if (flag[j]) flagN++;
+          if (flagN < sig.minFlagSamples) continue;
+        }
         const sid = sessionOf[s];
         if (T[s] < T[sessStart[sid]] + EDGE_MS || T[e] > T[sessEnd[sid]] - EDGE_MS) continue;
         // report the actual extreme observed in the run even when detection used a smoothed series
@@ -822,6 +869,7 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
       if (!bl) continue;
       const h1 = evaluateSignal(sig, bl);
       if (!h1.length) continue;
+      if (sig.singlePass) { for (const h of h1) hits.push(h); continue; }
       const mask = new Uint8Array(M);
       for (const h of h1) {
         const bIdx = blockOf[h.s], sid = blockSession[bIdx];
@@ -840,10 +888,58 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
       }
     }
 
+    // A frame_ms spike that coincides with an already-detected sustained fps/GPU/CPU event is
+    // corroborating evidence for that event, not a second stutter event. Drop those frame_ms
+    // hits before clustering so existing event types, spans and metrics stay untouched; only
+    // hitches not explained by another primary signal (optionally alongside support-only
+    // metrics such as gpu_voltage/fps99) become standalone stutter events.
+    let finalHits = hits;
+    if (hits.some(h => h.key === 'frame_ms')) {
+      const blockers = hits.filter(h => h.key !== 'frame_ms' && !h.signal.supportOnly)
+        .sort((a, b) => a.start - b.start || a.end - b.end);
+      // Preset-independent guard: if smoothed fps is already sustained-depressed (balanced
+      // fps_drop threshold) around the hitch, the frame_ms hit belongs to that FPS drop even
+      // when a stricter preset's fps signal failed to fire; avoids strict-only extra stutters.
+      const fpsArr = hasKey('fps') ? getArr('fps') : null;
+      const fpsBl = hasKey('fps') ? getBaseline('fps', false) : null;
+      // +/-1.5 s context: genuine sustained FPS drops keep most of the context depressed,
+      // while a short stutter burst (<=1 s) only covers a minority of it.
+      const fpsCtx = Math.max(1, Math.round(1500 / dt));
+      const sustainedFpsDrop = (h) => {
+        if (!fpsArr || !fpsBl) return false;
+        const kx = blockOf[h.exIdx !== undefined ? h.exIdx : h.s];
+        const b = fpsBl.base[kx];
+        if (!(b === b && isFinite(b))) return false;
+        const loThr = b - Math.max(20, 0.33 * Math.abs(b));
+        const lo = Math.max(0, h.s - fpsCtx), hi = Math.min(N - 1, h.e + fpsCtx);
+        let tot = 0, low = 0;
+        for (let i = lo; i <= hi; i++) {
+          const v = fpsArr[i];
+          if (!(v === v && isFinite(v))) continue;
+          tot++;
+          if (v <= loThr) low++;
+        }
+        return tot >= 5 && low / tot >= 0.6;
+      };
+      const keptFm = [];
+      for (const h of hits) {
+        if (h.key !== 'frame_ms') { keptFm.push(h); continue; }
+        let blocked = sustainedFpsDrop(h);
+        if (!blocked) {
+          for (let bi = blockers.length - 1; bi >= 0; bi--) {
+            const b = blockers[bi];
+            if (b.end + MERGE_GAP_MS < h.start) break;
+            if (h.start <= b.end + MERGE_GAP_MS && h.end >= b.start - MERGE_GAP_MS) { blocked = true; break; }
+          }
+        }
+        if (!blocked) keptFm.push(h);
+      }
+      finalHits = keptFm;
+    }
     // merge correlated hits into events
-    hits.sort((a, b) => a.start - b.start || a.end - b.end);
+    finalHits.sort((a, b) => a.start - b.start || a.end - b.end);
     const clusters = [];
-    for (const h of hits) {
+    for (const h of finalHits) {
       let placed = false;
       for (let ci = clusters.length - 1; ci >= 0; ci--) {
         const c = clusters[ci];
@@ -864,7 +960,7 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
     };
     const KEY_ORDER = ['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage', 'fps', 'fps99', 'frametime', 'frame_ms', 'micro_stutter', 'heavy_stutter', 'gpu_vram', 'cpu_usage', 'cpu_freq', 'cpu_temp', 'cpu_power', 'gpu_hotspot', 'gpu_temp', 'hotspot_delta', 'gpu_fan'];
     const CPU_KEYS = new Set(['cpu_freq', 'cpu_temp', 'cpu_power']);
-    const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter']);
+    const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter', 'frame_ms']);
     const THERMAL_KEYS = new Set(['gpu_hotspot', 'gpu_temp', 'hotspot_delta']);
     const GPU_PERF_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage']);
     const GPU_PRIMARY_DROP_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk']);
@@ -919,17 +1015,23 @@ button.btn.an-export[disabled]:hover{border-color:var(--line);background:var(--p
       metas.sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key));
       const primaryMetas = metas.filter(m => !m.signal.supportOnly);
       const hasCpu = metas.some(m => CPU_KEYS.has(m.key));
-      const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key));
       const hasPerf = metas.some(m => !CPU_KEYS.has(m.key) && !STUTTER_KEYS.has(m.key) && !m.signal.supportOnly);
       const hasCooling = metas.some(m => m.key === 'hotspot_delta');
+      // frame_ms spikes are often corroborating evidence of a sustained fps/GPU drop rather
+      // than a new event class; ignore them for type election so existing fps_drop /
+      // gpu_*_drop / cpu_* events are not retyped when a frame_ms hit merges with them.
+      const primaryNoFm = primaryMetas.some(m => m.key === 'frame_ms')
+        ? primaryMetas.filter(m => m.key !== 'frame_ms') : primaryMetas;
+      const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key) && m.key !== 'frame_ms');
       let type;
-      if (primaryMetas.length >= 2) {
+      if (primaryNoFm.length >= 2) {
         if (hasCpu && !hasPerf && !hasStutter) type = metas.some(m => m.key === 'cpu_freq' || m.key === 'cpu_power') ? 'cpu_throttle' : 'cpu_thermal';
         else if (hasStutter && !hasPerf) type = 'stutter';
         else if (hasCooling && metas.every(m => THERMAL_KEYS.has(m.key))) type = 'cooling_anomaly';
         else type = 'perf_dip';
-      } else type = (primaryMetas[0] || metas[0]).type;
-      if (primaryMetas.length === 1 && marginalSingleGpuDrop(primaryMetas[0])) continue;
+      } else if (primaryNoFm.length === 1) type = primaryNoFm[0].type;
+      else type = (primaryMetas[0] || metas[0]).type;
+      if (primaryNoFm.length === 1 && marginalSingleGpuDrop(primaryNoFm[0])) continue;
       let start = c.start, end = c.end;
       for (const h of metas) { start = Math.min(start, h.start); end = Math.max(end, h.end); }
       const maxRel = Math.max.apply(null, metas.map(m => m.relDrop));

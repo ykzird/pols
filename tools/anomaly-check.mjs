@@ -705,6 +705,83 @@ test('impact scoring handles bad_sample and slow_drift gracefully', () => {
 });
 
 // ---------------------------------------------------------------------------
+// frame_ms-based stutter detection (Pols 20 Hz recordings)
+// ---------------------------------------------------------------------------
+
+test('Pols 20 Hz frame_ms stutter burst is detected as stutter', () => {
+  const burstVals = [60, 80, 100, 75];
+  const inBurst = (i) => i >= 200 && i < 204;
+  const { T, S, cols, run } = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['fps', 'FPS', 'FPS', 1, (i) => inBurst(i) ? 1000 / burstVals[i - 200] : 100],
+    ['frame_ms', 'Frame time', 'ms', 2, (i) => inBurst(i) ? burstVals[i - 200] : 10]
+  ]);
+  const res = detect(T, S, cols, run);
+  const stutters = res.events.filter(ev => ev.type === 'stutter');
+  assert(stutters.length >= 1, 'expected a stutter event, got: ' + res.events.map(e => e.type).join(','));
+  const ev = stutters.find(e => e.end >= 10000 && e.start <= 10200);
+  assert(ev, 'stutter event does not overlap the frame_ms burst: ' + res.events.map(e => e.type + '@' + e.start).join(','));
+  assert(ev.metrics.some(m => m.key === 'frame_ms' && m.direction === 'up'), 'stutter event lacks frame_ms metric');
+  assert(!res.events.some(e => e.type === 'fps_drop'), 'brief 200 ms burst must not be classified as sustained fps_drop');
+});
+
+test('normal noisy Pols 20 Hz fps/frame_ms produces no stutter events', () => {
+  const fpsAt = (i, t) => {
+    const base = i % 5 === 2 ? 108 : 80 + (i % 3);
+    const jit = 3 * (Math.sin(t * 1.7) * 0.6 + Math.sin(t * 4.3) * 0.4);
+    return Math.min(115, Math.max(60, base + jit));
+  };
+  const { T, S, cols, run } = makeSeries(600, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100],
+    ['fps', 'FPS', 'FPS', 1, fpsAt],
+    ['frame_ms', 'Frame time', 'ms', 2, (i, t) => 1000 / fpsAt(i, t)]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.filter(ev => ev.type === 'stutter').length === 0,
+    'normal noisy frame_ms produced stutter: ' + res.events.map(e => e.type + '@' + e.start).join(','));
+  assert(res.events.length === 0, 'normal noisy Pols run produced events: ' +
+    res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('sparse Adrenalin stutter columns take precedence over frame_ms', () => {
+  const stutter = (i) => (i === 25 || i === 26 || i === 27);
+  const frameJitter = (i) => (i === 14 || i === 15 || i === 16);
+  const { T, S, cols, run } = makeSeries(60, 1000, [
+    ['fps', 'FPS', 'FPS', 1, 150],
+    ['frame_ms', 'Frame time', 'ms', 2, (i) => frameJitter(i) ? 80 : 1000 / 150],
+    ['frametime', 'Avg frame time', 'ms', 2, (i) => i < 10 || i > 40 ? null : stutter(i) ? 120 : 6.5],
+    ['micro_stutter', 'Micro stutter', '', 2, (i) => i < 10 || i > 40 ? null : stutter(i) ? 90 : 0],
+    ['heavy_stutter', 'Heavy stutter rate', '', 2, (i) => i < 10 || i > 40 ? null : stutter(i) ? 45 : 0.3],
+    ['gpu_usage', 'GPU utilization', '%', 1, 96],
+    ['gpu_power', 'GPU power', 'W', 0, 254]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 1, 'expected only the sparse stutter event, got ' + res.events.length +
+    ': ' + res.events.map(e => e.type + '@' + e.start).join(','));
+  const ev = res.events[0];
+  assert(ev.type === 'stutter', 'expected stutter, got ' + ev.type);
+  const keys = ev.metrics.map(m => m.key);
+  for (const k of ['frametime', 'micro_stutter', 'heavy_stutter']) assert(keys.includes(k), 'missing ' + k);
+  assert(!keys.includes('frame_ms'), 'frame_ms duplicated/merged into sparse stutter event');
+});
+
+test('isolated single-sample frame_ms jitter is not a stutter', () => {
+  const spike = (i) => i === 200 || i === 220 || i === 300;
+  const { T, S, cols, run } = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['fps', 'FPS', 'FPS', 1, (i) => spike(i) ? 12.5 : 100],
+    ['frame_ms', 'Frame time', 'ms', 2, (i) => spike(i) ? 80 : 10]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.filter(ev => ev.type === 'stutter').length === 0,
+    'isolated single-sample jitter was flagged: ' + res.events.map(e => e.type + '@' + e.start).join(','));
+});
+
+// ---------------------------------------------------------------------------
 // Recording loader + summary helpers
 // ---------------------------------------------------------------------------
 
@@ -1270,8 +1347,16 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
   }
 
   function planStutterBurst() {
-    const presentKeys = ['frametime', 'micro_stutter', 'heavy_stutter'].filter(k => colIdx[k] !== undefined);
-    if (!presentKeys.length) return { skipReason: 'missing stutter columns' };
+    const sparseKeys = ['frametime', 'micro_stutter', 'heavy_stutter'].filter(k => colIdx[k] !== undefined && hasFiniteKey(k));
+    const useFrameMs = !sparseKeys.length && colIdx.frame_ms !== undefined && hasFiniteKey('frame_ms');
+    if (!sparseKeys.length && !useFrameMs) return { skipReason: 'missing stutter columns' };
+    const presentKeys = useFrameMs ? ['frame_ms'] : sparseKeys;
+    const frameSpan = Math.max(1, Math.round(2000 / dt));
+    const hasFiniteIn = (arr, a, b) => {
+      const lo = Math.max(0, a), hi = Math.min(N - 1, b);
+      for (let i = lo; i <= hi; i++) { const v = arr[i]; if (v === v && isFinite(v)) return true; }
+      return false;
+    };
     const found = scanWindows(2 * dt + 1e-9, (i0, i1) => {
       if (!gpuActiveWindow(i0, i1)) return null;
       const target = [];
@@ -1282,7 +1367,13 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
           const v = arr[i];
           if (v === v && isFinite(v)) cnt++;
         }
-        if (cnt >= 2) target.push(k);
+        if (useFrameMs) {
+          // Match detector evidence/bracket gates: three consecutive finite frame_ms
+          // samples in the burst window and finite neighbours on both bracket sides.
+          if (cnt < 3) return null;
+          if (!hasFiniteIn(arr, i0 - frameSpan, i0 - 1) || !hasFiniteIn(arr, i1 + 1, i1 + frameSpan)) return null;
+          target.push(k);
+        } else if (cnt >= 2) target.push(k);
       }
       if (!target.length) return null;
       return { target };
@@ -1300,7 +1391,8 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
             if (!(v === v && isFinite(v))) continue;
             if (k === 'frametime') arr[i] = Math.max(v * 4, 150);
             else if (k === 'micro_stutter') arr[i] = Math.max(v * 4, 90);
-            else arr[i] = Math.max(v * 4, 45);
+            else if (k === 'heavy_stutter') arr[i] = Math.max(v * 4, 45);
+            else arr[i] = Math.max(v * 4, 75);
           }
         }
       }
