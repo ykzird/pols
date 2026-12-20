@@ -140,6 +140,23 @@ fn needValue(args: []const []const u8, i: *usize, flag: []const u8, o: *Options)
     return args[i.*];
 }
 
+/// ADLX sometimes returns a 9999 FPS resume sentinel for one or two samples right
+/// after an FPS-unavailable gap. Treat implausible FPS as missing (both fps and
+/// frame_ms stay NaN) so it doesn't become a 0.1 ms frame-time spike. Negative
+/// and zero values keep their previous behaviour.
+pub fn isPlausibleFps(f: c_int) bool {
+    return f <= 1000;
+}
+
+/// Desktop GPU fans spin at most a few thousand RPM (consumer cards <= ~4000,
+/// high-static-pressure server fans <= ~8000). ADLX has been observed to emit
+/// one-frame glitch readings of 16000-34000 RPM, so anything outside
+/// 0..10000 RPM is treated as missing (NaN) instead of being stored. Normal
+/// readings, including 0 RPM, pass through unchanged.
+pub fn isPlausibleFanRpm(v: c_int) bool {
+    return v >= 0 and v <= 10000;
+}
+
 /// Round to 3 significant digits (C++ poller used printf "%.3g" for rateHz).
 fn round3Sig(v: f64) f64 {
     if (v == 0 or !std.math.isFinite(v)) return v;
@@ -305,18 +322,22 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         if (m.power) |v| s.v[M_GPU_POWER] = @floatCast(v);
         if (m.sclk) |v| s.v[M_GPU_SCLK] = @floatFromInt(v);
         if (m.mclk) |v| s.v[M_GPU_MCLK] = @floatFromInt(v);
-        if (m.fan) |v| s.v[M_GPU_FAN] = @floatFromInt(v);
+        if (m.fan) |v| {
+            if (isPlausibleFanRpm(v)) s.v[M_GPU_FAN] = @floatFromInt(v);
+        }
         if (m.voltage) |v| s.v[M_GPU_VOLTAGE] = @floatFromInt(v);
         if (m.vram_mb) |v| {
             s.v[M_GPU_VRAM] = @floatFromInt(v);
             if (sess.vram_total_mb > 0) s.v[M_GPU_VRAM_PCT] = @floatCast(@as(f64, @floatFromInt(v)) / sess.vram_total_mb * 100.0);
         }
         if (m.fps) |f| {
-            if (f > 0) {
-                s.v[M_FPS] = @floatFromInt(f);
-                s.v[M_FRAMETIME] = 1000.0 / @as(f32, @floatFromInt(f));
-            } else {
-                s.v[M_FPS] = @floatFromInt(f);
+            if (isPlausibleFps(f)) {
+                if (f > 0) {
+                    s.v[M_FPS] = @floatFromInt(f);
+                    s.v[M_FRAMETIME] = 1000.0 / @as(f32, @floatFromInt(f));
+                } else {
+                    s.v[M_FPS] = @floatFromInt(f);
+                }
             }
         }
 
