@@ -26,10 +26,13 @@ UI (no Electron/Tauri, no extra runtime dependencies).
 
 ### Out of scope (later)
 
-- Tray icon, notifications, Windows-login autostart, installer.
-- GOG / Xbox / EA / Ubisoft discovery (manual add still covers them).
-- Game icons/artwork, live telemetry streaming in the browser, multiple simultaneous recordings.
-- Manual "record now" override button (only auto start + Stop; can be added later if needed).
+MVP + Phase 2 cover manual Record now, tray icon/notifications, Windows-login autostart,
+graceful hub shutdown, and Steam/Epic/GOG/EA/Ubisoft discovery. Still out of scope:
+
+- Xbox / Game Pass discovery (protected `WindowsApps`; manual add covers it) and EA app JSON
+  manifests (registry scanning covers standard installs).
+- Installer, game icons/artwork in the Library UI (monogram tiles are used), live telemetry
+  streaming in the browser, multiple simultaneous recordings.
 
 ## Architecture
 
@@ -153,8 +156,10 @@ launcher is missing, and the user can always add/fix a game manually. `POLS_STEA
   (`lastExitCode`, `lastFinishedAt`, `lastError` on spawn failure or non-zero exit).
 - Disabling or deleting a game prevents future auto-starts but does not terminate an already active
   recording (Stop remains available).
-- Hub lifetime note: if `pols serve` is killed while recording, the detached recorder continues
-  until the game exits/F9; graceful hub-shutdown coordination is deferred to the tray/agent phase.
+- Hub lifetime note: graceful shutdown (Phase 2) stops the active recorder cleanly via
+  `POST /api/shutdown`, Ctrl+C/Break/Close or tray **Quit** while the listener stays up for the
+  final upload. Only a hard-killed hub (Task Manager) leaves the detached recorder running until
+  the game exits/F9.
 
 ## HTTP API
 
@@ -271,10 +276,10 @@ browser smoke test: dashboard -> Games -> add/toggle/scan/delete -> active recor
 
 ---
 
-# Phase 2 design
+# Phase 2 design (implemented)
 
-Phase 2 completes the remaining issue #11 items. It stays inside the same single Zig binary and
-embedded web UI (no extra runtime dependencies).
+Phase 2 completed the remaining issue #11 items and shipped in PR #15. It stays inside the same
+single Zig binary and embedded web UI (no extra runtime dependencies).
 
 ## Manual record now
 

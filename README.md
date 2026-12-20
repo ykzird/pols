@@ -1,14 +1,21 @@
 # Pols
 
-Tiny native telemetry recorder for AMD Radeon (via **ADLX**) + local hub with interactive HTML reports — all in **one** self-contained binary.
+Tiny native telemetry recorder for AMD Radeon (via **ADLX**) + local hub with interactive HTML reports — all in **one** self-contained binary. Live recording currently requires an AMD Radeon GPU; the hub, reports, importers, Library, Settings and game tracking work on any Windows GPU (see [Hardware support](#hardware-support)).
 
 > **Pols** is Dutch for both *pulse* and *wrist* — *polshoogte nemen* means to check in / take the pulse. (Renamed from the working title NovaPerf; recordings use the new `.pols` format, while legacy `.npf` files remain readable.)
 
 | Binary | Size | What it does |
 |---|---|---|
-| `bin\pols.exe` | ~1.2 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + reports + comparison + auto-tracked games), `import-amd`, `import`, `sanitize`, `list` — HTML/CSS/JS embedded at compile time |
+| `bin\pols.exe` | ~1.8 MB, static, zero runtime dependencies | `record` (ADLX + Win32 polling), `serve` (dashboard + Library + reports + comparison + auto-tracked games + settings + tray), `import-amd`, `import`, `sanitize`, `list` — HTML/CSS/JS and brand assets embedded at compile time |
 
 Built with **Zig 0.14.1** (C-level speed and tiny size, manual Win32/ADLX COM bindings, no external packages). The binary is not checked in — build it locally with `build.ps1` (see [Build](#build)).
+
+## Hardware support
+
+- **Live recording requires AMD Radeon + ADLX** (`amdadlx64.dll`). On NVIDIA/Intel systems `pols record` exits with code 3 (`amdadlx64.dll not found` / `ADLX init failed` / `no AMD GPU found via ADLX`). Auto-tracked game launches are still detected, but the recording child fails immediately, sets the recorder error/exit code in status, and uploads no run.
+- **Everything else works on any Windows GPU**: `pols serve` (dashboard, `/library`, `/games`, `/compare`, Settings, tray, game-launch detection), the report viewer and client-side anomaly detection, and `pols import` for PresentMon, CapFrameX, Afterburner/RivaTuner and HWiNFO logs.
+- On hybrid AMD iGPU + NVIDIA dGPU systems, ADLX may initialize on the Radeon iGPU and record that GPU rather than the NVIDIA one.
+- Cross-vendor live recording (NVIDIA / Intel / generic Windows telemetry backend) is tracked in [#17](https://github.com/ykzird/pols/issues/17).
 
 ## Quick start
 
@@ -194,7 +201,7 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 - Game discovery includes Steam, Epic, GOG, EA and Ubisoft Connect. `POLS_STEAM_DIR` and `POLS_EPIC_MANIFESTS_DIR` override Steam/Epic roots; `POLS_GOG_REG_KEY`, `POLS_EA_REG_KEY` and `POLS_UBISOFT_REG_KEY` replace their registry roots with HKCU subkeys for tests. `POLS_AUTOSTART_REG_KEY` similarly redirects autostart's Run key for tests. These seams should not normally be set by users. Xbox/Game Pass installs under protected `WindowsApps` are not scanned; add those games manually.
 - Tray icon is enabled by default; double-click opens the dashboard and the context menu offers **Open Pols Hub**, **Stop recording** and **Quit**. Settings can hide the icon or filter recording-start, completion and error notifications. `serve --no-tray` or `POLS_NO_TRAY=1` disables the tray; `serve --hidden` hides the console (the tray remains enabled unless disabled separately).
 - **Start with Windows** stores a quoted `pols.exe serve --hidden` command in the current user's Windows Run key by default. The `startMinimized` setting rewrites the command to `serve` when disabled. `POST /api/shutdown`, Ctrl+C/Break/Close and tray **Quit** use graceful shutdown: the hub asks the recorder to finalize and upload before exiting (bounded wait; a hard-killed hub cannot coordinate recorder shutdown).
-- Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temporary hub, fake launcher roots/registry keys and renamed `ping.exe` executables). Recorder start/stop/shutdown cases invoke the real ADLX recorder and need a compatible AMD machine with the built `bin\pols.exe`; hubs run with `POLS_NO_TRAY=1`.
+- Run `node tools\games-check.mjs` for dependency-free end-to-end tests (temporary hub, fake launcher roots/registry keys and renamed `ping.exe` executables). Recorder start/stop/shutdown cases invoke the real ADLX recorder and need a compatible AMD machine with the built `bin\pols.exe`; hubs run with `POLS_NO_TRAY=1`. On non-AMD machines those recorder cases are expected to fail until a cross-vendor backend lands (#17); `tools\library-check.mjs` uses synthetic recordings and does not need ADLX.
 - Run `node tools\library-check.mjs` for synthetic Library/API end-to-end checks. It seeds temporary recordings and settings, uses isolated registry/launcher paths, and runs an optional headless Edge smoke test when Edge and Node's built-in WebSocket are available.
 
 ### Game-centric Library and recording metadata
@@ -251,6 +258,7 @@ Source layout:
 | `assets/` | Brand source images (`pulse-app-icon.png`, `pols-wordmark.png`), derived `.ico` / 256px / 640px assets and `pols.rc` resource script |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
 | `docs/AUTO_TRACKED_GAMES.md` | Auto-tracked games / automatic recording design, API, UI and testing contract |
+| `docs/LIBRARY_UI.md` | Game-centric Library route and Settings design, API and responsive UI contract |
 | `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |
 | `build.ps1` | Copies web assets, runs `zig build-exe` to `bin\pols.exe` |
 
@@ -263,7 +271,7 @@ The ADLX SDK definitions the ADLX binding is derived from remain under their own
 ## Notes
 
 - Loads `amdadlx64.dll` from System32 (`LoadLibraryEx`) and calls `ADLXInitialize2` directly; no installer or admin required. The registry is changed only if you opt in to Windows-login autostart; recording metrics stay buffered in memory until a run stops.
-- Measured on RX 6800 XT / Adreno driver 32.0.21045.35002: 50 ms polling ≈ 3% of one core, ~20 MB working set (mostly ADLX DLLs), 20 samples/s; `--interval 250` matches ADLX's refresh and cuts CPU further.
+- Measured on RX 6800 XT / Adrenalin driver 32.0.21045.35002: 50 ms polling ≈ 3% of one core, ~20 MB working set (mostly ADLX DLLs), 20 samples/s; `--interval 250` matches ADLX's refresh and cuts CPU further.
 - Rebuild reports after changing `web\report.html`: `build.ps1` re-embeds the template into the binary.
 - Report HTML generation uses direct Ryu shortest-f32 formatting / pre-reserved buffers (~3× faster than the earlier generic formatter; byte-identical output on existing recordings).
 - The poller filters obvious ADLX telemetry glitches at source: implausible FPS readings above 1000 (e.g. the `9999` resume sentinel) and fan readings outside `0..10000 RPM` are stored as missing (`NaN`) instead of polluting the run with bogus spikes.
