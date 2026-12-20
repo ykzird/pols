@@ -1,0 +1,1593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=">
+<title>Pols Hub Library</title>
+<style>
+:root{--bg:#080a0f;--rail:#0b0e15;--raised:#10141d;--tone:#121822;--hover:#1a2130;--line:#232a38;--text:#e8edf7;--muted:#8290a8;--dim:#63718a;--accent:#ff5c4d;--accent2:#5ec8ff;--green:#6ee7b7;--amber:#fbbf24;--warn:#ffb0a6}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;line-height:1.4}
+body{min-height:100vh}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--accent2);text-decoration:none}
+a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid rgba(255,92,77,.75);outline-offset:2px}
+[hidden]{display:none!important}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.mono{font-family:Consolas,"Cascadia Mono",ui-monospace,monospace}
+.muted{color:var(--muted)}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:var(--rail);padding:22px 16px 18px;min-width:0;overflow:hidden}
+.brand{display:flex;align-items:center;gap:11px;padding:0 6px;margin-bottom:22px;min-width:0}
+.logo{width:30px;height:30px;flex:none;border-radius:6px;background:linear-gradient(135deg,var(--accent),#ff9d4d);display:grid;place-items:center;font-weight:800;color:#160604;font-size:15px}
+.brand-text{min-width:0}
+.brand-text strong{display:block;font-size:16px;font-weight:650;white-space:nowrap}
+.brand-text small{display:block;color:var(--muted);font-size:11px;white-space:nowrap}
+.navs{display:flex;flex-direction:column;gap:2px;margin-bottom:16px}
+.navlink{display:flex;align-items:center;min-height:32px;padding:6px 10px;border-radius:4px;color:var(--muted);text-decoration:none;font-size:13px;white-space:nowrap}
+.navlink:hover{color:var(--text);background:rgba(255,255,255,.03);text-decoration:none}
+.navlink.active{color:var(--accent);background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 var(--accent)}
+.switch-wrap{display:none}
+.switch-sel{width:100%;height:36px;border:0;border-radius:4px;background:var(--raised);padding:0 10px;font-size:13px;color:var(--text)}
+.search{margin:0 0 16px}
+.search input{width:100%;height:34px;border:0;border-radius:4px;background:var(--raised);padding:0 12px;font-size:12.5px;color:var(--text)}
+.search input::placeholder{color:var(--dim)}
+.search input:focus{outline:2px solid rgba(255,92,77,.6);outline-offset:1px}
+.games{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -6px;padding:0 6px 8px}
+.grouplabel{font-size:11.5px;color:var(--muted);padding:6px 10px 8px;white-space:nowrap}
+.grouplabel.gap{margin-top:16px}
+.railnote{margin:4px 10px 10px;color:var(--dim);font-size:12px;line-height:1.45}
+.row{display:flex;align-items:center;gap:6px;min-width:0;border-radius:4px}
+.rowbtn{appearance:none;border:0;background:transparent;display:flex;align-items:center;gap:11px;flex:1;min-width:0;padding:9px 10px;border-radius:4px;color:inherit;text-align:left;cursor:pointer;position:relative}
+.rowbtn:hover{background:rgba(255,255,255,.03)}
+.row.sel .rowbtn{background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 var(--accent)}
+.rtext{display:flex;flex-direction:column;min-width:0;flex:1}
+.rtitle{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#f1f5fd}
+.row.sel .rtitle{color:#ffd2cc}
+.rsub{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rsub.live{color:#ff9d93}
+.row.untr .tile{opacity:.7}
+.rowact{font-size:12px;color:var(--accent2);white-space:nowrap;padding:4px 8px 4px 0}
+.sdot{display:none;position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:#4a566d}
+.sdot.t-live{background:var(--accent)}
+.sdot.t-ok{background:var(--green)}
+.sdot.t-ep{background:var(--amber)}
+.sdot.t-hi{background:var(--accent)}
+.railfoot{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.railadd{display:flex;align-items:center;justify-content:center;height:34px;border-radius:4px;background:var(--raised);color:var(--text);text-decoration:none;font-weight:600;font-size:12.5px}
+.railadd:hover{background:var(--hover);text-decoration:none}
+.railscan{appearance:none;border:0;background:transparent;color:var(--accent2);font-size:12px;height:28px;cursor:pointer;border-radius:4px}
+.railscan:hover{background:rgba(94,200,255,.07)}
+.railscan:disabled{opacity:.5;cursor:default}
+.railsettings{margin-top:14px}
+.short{display:none}
+.tile{position:relative;display:grid;place-items:center;flex:none;overflow:hidden;border-radius:6px;background-color:var(--tb);background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.075) 0 6px,transparent 6px 12px);color:var(--tc);font-weight:700;letter-spacing:.2px;isolation:isolate}
+.tile .mono-txt{position:relative;z-index:1;text-shadow:0 1px 0 rgba(0,0,0,.35)}
+.tile-34{width:34px;height:34px;font-size:11.5px}
+.tile-68{width:68px;height:68px;font-size:21px}
+.rbadge,.pill{display:inline-flex;align-items:center;flex:none;height:20px;padding:0 7px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap;line-height:1}
+.t-live{background:rgba(255,92,77,.18);color:#ffc2ba}
+.t-ok{background:rgba(110,231,183,.12);color:#9ff0cb}
+.t-ep{background:rgba(251,191,36,.13);color:#fcd27a}
+.t-hi{background:rgba(255,92,77,.15);color:#ffb0a6}
+.t-mute{background:#161c28;color:var(--muted);font-weight:500}
+.t-err{background:rgba(255,92,77,.07);color:#ff9b92;font-weight:500}
+.main{min-width:0;padding:28px 28px 64px}
+.loadnote{margin:0 0 16px;padding:10px 12px;border-radius:4px;background:rgba(255,92,77,.1);color:#ffc2ba;font-size:12.5px}
+.wshead{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;flex-wrap:wrap}
+.wsid{display:flex;gap:18px;align-items:flex-start;min-width:0}
+.wsid-t{min-width:0}
+.wstitle{margin:0;font-size:27px;font-weight:650;letter-spacing:-.2px;line-height:1.15;overflow-wrap:anywhere}
+.srcline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.srcbadge{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:4px;background:#1a2130;color:#c7d2e5;font-size:11px;font-weight:600}
+.exe{font-family:Consolas,"Cascadia Mono",ui-monospace,monospace;font-size:12px;color:#aeb9cc;overflow-wrap:anywhere}
+.wsline{margin:9px 0 0;color:var(--muted);font-size:12.5px}
+.wsactions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.toggle{appearance:none;border:0;height:32px;padding:0 12px;border-radius:4px;background:rgba(110,231,183,.12);color:#a8f2d0;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.toggle .tdot{width:7px;height:7px;border-radius:50%;background:var(--green)}
+.toggle[aria-checked="false"]{background:#161c28;color:var(--muted)}
+.toggle[aria-checked="false"] .tdot{background:#4a566d}
+.toggle:disabled{opacity:.6;cursor:wait}
+.btn{appearance:none;border:0;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:4px;background:#161c28;color:var(--text);font-size:12.5px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--hover);text-decoration:none}
+.btn.primary{background:var(--accent);color:#1a0604;font-weight:600}
+.btn.primary:hover{background:#ff7163}
+.btn.danger{background:rgba(255,92,77,.14);color:#ffc2ba}
+.btn.danger:hover{background:rgba(255,92,77,.22)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.link{color:var(--accent2);text-decoration:none;font-size:12px;white-space:nowrap}
+.link:hover{text-decoration:underline}
+.linkbtn{appearance:none;border:0;background:transparent;padding:0;color:var(--accent2);cursor:pointer;font-size:12px}
+.linkbtn:hover{text-decoration:underline}
+.linkbtn:disabled{opacity:.45;cursor:not-allowed;text-decoration:none}
+.recstrip{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:14px 16px;border-radius:6px;margin-top:22px;background:var(--tone)}
+.recstrip.live{background:rgba(255,92,77,.075)}
+.recstrip.armed{background:rgba(110,231,183,.065)}
+.rs-main{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.rs-title{font-size:14px;font-weight:600;color:#f3f6fc;overflow-wrap:anywhere}
+.rs-sub{margin-top:3px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.rs-side{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rs-hint{color:var(--muted);font-size:12px}
+.rdot{width:9px;height:9px;border-radius:50%;background:var(--accent);flex:none;margin-top:5px}
+.rdot.live{animation:pulse 1.6s ease-in-out infinite}
+.rdot.ok{background:var(--green)}
+.rdot.off{background:#4a566d}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+.js-elapsed{font-variant-numeric:tabular-nums}
+.wscols{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,28vw,392px);gap:44px;margin-top:30px;align-items:start}
+.colmain{min-width:0;container-type:inline-size;display:flex;flex-direction:column;gap:34px}
+.colside{min-width:0;display:flex;flex-direction:column;gap:34px}
+.sec{min-width:0}
+.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.sec h2{margin:0;font-size:15.5px;font-weight:650}
+.sec h3{margin:0;font-size:13.5px;font-weight:600}
+.sec-r{color:var(--muted);font-size:12px;text-align:right}
+.sec-tools{display:flex;align-items:center;gap:12px}
+.cmp-hint{color:var(--muted);font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.kpi{min-width:0}
+.kl{font-size:10.5px;text-transform:uppercase;letter-spacing:.6px;color:var(--dim);font-weight:600}
+.kv{margin-top:6px;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.3px;color:#f6f8fd;white-space:nowrap}
+.kv.na{color:#55627a}
+.ks{margin-top:4px;font-size:12px;color:var(--muted)}
+.ks.hi{color:var(--warn)}
+.kd{margin-top:4px;font-size:12px;font-variant-numeric:tabular-nums}
+.kd.up{color:var(--green)}
+.kd.down{color:var(--warn)}
+.kd.flat{color:var(--muted)}
+.chartsec{margin-top:26px}
+.chartsec .sec-head{margin-bottom:8px}
+.chartlegend{display:flex;gap:14px;align-items:center;font-size:11.5px;color:var(--muted)}
+.lg{display:inline-flex;align-items:center;gap:6px}
+.sw{display:inline-block;width:12px;height:2px;border-radius:1px;background:var(--accent2)}
+.sw.band{width:9px;height:9px;border-radius:2px;background:rgba(255,92,77,.5)}
+.chart{display:block;width:100%;height:auto;overflow:visible}
+.ax{font-size:10px;fill:#63718a;font-family:"Segoe UI",system-ui,sans-serif}
+.bandlbl{font-size:9px;font-weight:700;letter-spacing:.4px;font-family:"Segoe UI",system-ui,sans-serif}
+.chartfoot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--dim)}
+.chart-ph{min-height:150px;display:grid;place-items:center;color:var(--dim);font-size:12.5px;background:var(--tone);border-radius:6px;text-align:center;padding:16px}
+.hhead,.hrow{display:grid;grid-template-columns:22px minmax(0,1.5fr) minmax(0,1fr) 64px 64px minmax(0,1.5fr) auto;gap:10px;align-items:center}
+.hhead{font-size:10.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim);font-weight:600;padding:0 0 8px}
+.hrow{min-height:46px;padding:4px 0;border-radius:4px}
+.hrow:hover{background:rgba(255,255,255,.02)}
+.hrow .when{font-weight:600;color:#f1f5fd;min-width:0}
+.hrow .sub{color:var(--muted);font-size:11.5px}
+.hrow .c-fps{font-size:13px;font-variant-numeric:tabular-nums;color:#f1f5fd;font-weight:600}
+.hrow .c-low{font-size:13px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.hhead .r,.c-fps,.c-low{text-align:right}
+.cmp{width:15px;height:15px;margin:0;accent-color:var(--accent2);cursor:pointer}
+.cmp:disabled{opacity:.35;cursor:not-allowed}
+.hfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--dim)}
+.hfoot .right{display:flex;gap:14px;align-items:center}
+.empty-row{padding:14px 0 4px}
+.empty-row b{display:block;font-size:13.5px;font-weight:600;margin-bottom:3px}
+.empty-row span{color:var(--muted);font-size:12.5px}
+.across-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.trendlegend{display:flex;gap:14px;font-size:11.5px;color:var(--muted);margin:14px 0 6px}
+.dot-lg{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.dot-lg.avg{background:var(--accent2)}
+.dot-lg.low{background:var(--amber)}
+.foot-note{margin:10px 0 0;font-size:12px;color:var(--dim)}
+.trend-ph{background:var(--tone);border-radius:6px;min-height:150px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;padding:18px;color:var(--dim);font-size:12px}
+.trend-ph b{color:var(--text);font-size:13px;font-weight:600}
+.bk{margin-bottom:14px}
+.bk-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.bk-l{font-size:13px;font-weight:600}
+.bk-s{font-size:11.5px;color:var(--muted);margin-top:2px}
+.bk-n{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+.bar{height:5px;border-radius:3px;background:#1a2130;margin-top:9px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:3px;background:var(--bc,#5ec8ff)}
+.bk-foot{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:16px;font-size:12px;color:var(--muted)}
+.hero h2.big,.hero h1.big{font-size:20px;margin:0 0 6px;font-weight:650}
+.lead{margin:0;color:var(--muted);font-size:13px;line-height:1.5;max-width:620px}
+.steps{list-style:none;padding:0;margin:20px 0 22px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.steps li{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sn{font-family:Consolas,"Cascadia Mono",monospace;font-size:11px;color:var(--accent2);font-weight:600}
+.steps b{font-size:13px}
+.steps .txt{font-size:12px;color:var(--muted);line-height:1.45}
+.cta{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.cta .note{font-size:12.5px;color:var(--muted)}
+.wsempty{min-height:300px;display:flex;flex-direction:column;justify-content:center}
+.wsempty .muted{font-size:13px}
+.setsec{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.6fr);gap:40px;margin-top:40px}
+.setsec-l h2{margin:0;font-size:16px;font-weight:650}
+.setsec-l p{margin:6px 0 0;color:var(--muted);font-size:12.5px;line-height:1.45;max-width:260px}
+.setsec-r{display:flex;flex-direction:column;gap:20px;min-width:0}
+.setrow{display:flex;align-items:center;justify-content:space-between;gap:20px;min-width:0}
+.setrow-t{min-width:0}
+.setlbl{display:block;font-size:13.5px;font-weight:600}
+.setdesc{display:block;font-size:12px;color:var(--muted);margin-top:3px;line-height:1.4}
+.setval{display:flex;align-items:center;gap:14px;flex:none;font-size:12.5px;color:var(--muted);min-width:0}
+.setval code{font-family:Consolas,"Cascadia Mono",ui-monospace,monospace;font-size:12px;color:#d7e0ef;overflow-wrap:anywhere;text-align:right;max-width:240px}
+.switch{appearance:none;position:relative;flex:none;width:36px;height:20px;border:0;border-radius:4px;background:#222b3b;cursor:pointer;padding:0}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:3px;background:#8290a8;transition:left .15s ease,background .15s ease}
+.switch[aria-checked="true"]{background:rgba(110,231,183,.3)}
+.switch[aria-checked="true"]::after{left:19px;background:var(--green)}
+.switch:disabled{opacity:.45;cursor:not-allowed}
+.set-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.set-head h1{margin:0;font-size:28px;font-weight:650}
+.set-head .lead{margin-top:6px}
+.set-note{font-size:12px;color:var(--dim);padding-top:12px}
+.set-foot{margin:44px 0 0;font-size:12px;color:var(--dim)}
+.toast{position:fixed;right:18px;bottom:18px;max-width:min(420px,calc(100vw - 36px));padding:10px 14px;border-radius:4px;background:#18202e;color:var(--text);font-size:12.5px;box-shadow:0 12px 34px rgba(0,0,0,.5);z-index:20}
+@container (max-width:500px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 16px}}
+@container (max-width:560px){
+  .hhead{display:none}
+  .hrow{grid-template-columns:22px minmax(0,1fr) 64px auto;grid-template-areas:"chk when fps an" "chk dur low open"}
+  .c-chk{grid-area:chk}.c-when{grid-area:when}.c-dur{grid-area:dur}.c-fps{grid-area:fps}.c-low{grid-area:low}.c-an{grid-area:an}.c-open{grid-area:open}
+  .c-low::before{content:"1% low ";color:var(--dim);font-size:10.5px}
+  .c-fps::before{content:"FPS ";color:var(--dim);font-size:10.5px;font-weight:500}
+}
+@media (min-width:821px) and (max-width:1179px){
+  .app{grid-template-columns:72px minmax(0,1fr)}
+  .rail{padding:18px 8px 16px}
+  .brand{justify-content:center;padding:0;margin-bottom:20px}
+  .brand-text{display:none}
+  .navs{gap:4px}
+  .navlink{flex-direction:column;justify-content:center;text-align:center;padding:8px 2px;font-size:10.5px;line-height:1.2;min-height:44px}
+  .search,.grouplabel,.rtext,.rbadge,.rowact,.railnote{display:none}
+  .sdot{display:block}
+  .games{margin:0 -8px;padding:0 8px}
+  .rowbtn{justify-content:center;padding:6px 0}
+  .row{justify-content:center}
+  .railfoot .long{display:none}
+  .short{display:inline}
+  .main{padding:26px 24px 56px}
+  .wscols{grid-template-columns:minmax(0,1fr) 340px;gap:36px}
+  .kv{font-size:24px}
+}
+@media (max-width:820px){
+  .app{display:block}
+  .rail{height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:14px 16px 12px;overflow:visible}
+  .brand{margin:0;padding:0}
+  .brand-text small{display:none}
+  .railsettings{margin:0;grid-column:2;grid-row:1;justify-self:end;align-self:center}
+  .brand{grid-column:1;grid-row:1}
+  .navs{grid-column:1/-1;grid-row:2;flex-direction:row;gap:6px;margin:0;overflow-x:auto}
+  .navlink{padding:7px 12px;min-height:34px}
+  .switch-wrap{display:block;grid-column:1/-1;grid-row:3}
+  .search,.games{display:none}
+  .railfoot{grid-column:1/-1;grid-row:4;flex-direction:row;gap:12px;margin:0;align-items:center}
+  .railadd{padding:0 12px;height:32px}
+  .railscan{height:32px;padding:0 8px}
+  .main{padding:18px 16px 56px}
+  .wstitle{font-size:22px}
+  .wscols{grid-template-columns:minmax(0,1fr);gap:30px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px}
+  .kv{font-size:24px}
+  .steps{grid-template-columns:1fr}
+  .setsec{grid-template-columns:1fr;gap:12px}
+  .hhead{display:none}
+  .hrow{grid-template-columns:22px minmax(0,1fr) 64px auto;grid-template-areas:"chk when fps an" "chk dur low open"}
+  .c-chk{grid-area:chk}.c-when{grid-area:when}.c-dur{grid-area:dur}.c-fps{grid-area:fps}.c-low{grid-area:low}.c-an{grid-area:an}.c-open{grid-area:open}
+  .c-low::before{content:"1% low ";color:var(--dim);font-size:10.5px}
+  .c-fps::before{content:"FPS ";color:var(--dim);font-size:10.5px;font-weight:500}
+  .across-pair{gap:12px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="rail" aria-label="Library navigation">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">P</div>
+      <div class="brand-text"><strong>Pols Hub</strong><small>game workspace</small></div>
+    </div>
+    <nav class="navs" aria-label="Pols sections">
+      <a class="navlink" href="/library" data-nav="library">Library</a>
+      <a class="navlink" href="/" data-nav="sessions">Sessions</a>
+      <a class="navlink" href="/games" data-nav="tracking">Tracking</a>
+    </nav>
+    <div class="switch-wrap">
+      <label class="sr-only" for="gameSwitch">Choose a game</label>
+      <select id="gameSwitch" class="switch-sel"></select>
+    </div>
+    <div class="search">
+      <label class="sr-only" for="search">Search games</label>
+      <input type="search" id="search" placeholder="Search games..." autocomplete="off" spellcheck="false">
+    </div>
+    <div class="games" id="railGroups"></div>
+    <div class="railfoot">
+      <a class="railadd" href="/games" title="Add a game to tracking"><span class="long">+ Add game</span><span class="short">+</span></a>
+      <button type="button" class="railscan" data-action="scan" title="Search installed Steam, Epic, GOG, EA and Ubisoft games"><span class="long">Scan installed games</span><span class="short">Scan</span></button>
+    </div>
+    <a class="navlink railsettings" href="#settings" data-nav="settings">Settings</a>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="loadnote" id="loadNote" role="status" hidden></div>
+
+    <section id="viewLibrary" aria-label="Game workspace">
+      <div class="wsempty" id="wsEmpty" hidden></div>
+      <div id="wsBody" hidden>
+        <div class="wshead">
+          <div id="wsId"></div>
+          <div class="wsactions" id="wsActions"></div>
+        </div>
+        <div class="recstrip" id="recStrip" hidden></div>
+        <div class="wscols">
+          <div class="colmain" id="colMain"></div>
+          <div class="colside" id="colSide"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="viewSettings" aria-labelledby="setTitle" hidden>
+      <div class="set-head">
+        <div>
+          <h1 id="setTitle">Settings</h1>
+          <p class="lead">Manage how Pols Hub starts, records and notifies on this PC.</p>
+        </div>
+        <span class="set-note">Changes save automatically</span>
+      </div>
+      <p class="loadnote" id="setStatus" role="status" hidden></p>
+
+      <div class="setsec">
+        <div class="setsec-l"><h2>Startup</h2><p>How Pols Hub behaves when you sign in.</p></div>
+        <div class="setsec-r">
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblAutostart">Start with Windows</span><span class="setdesc" id="descAutostart">Pols Hub starts hidden in the tray when you sign in.</span></div>
+            <button type="button" class="switch" id="swAutostart" role="switch" aria-checked="false" aria-labelledby="lblAutostart" aria-describedby="descAutostart" disabled></button>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblStartMin">Start minimized to tray</span><span class="setdesc" id="descStartMin">Open without a window. Recording and alerts keep running.</span></div>
+            <button type="button" class="switch" id="swStartMin" role="switch" aria-checked="false" aria-labelledby="lblStartMin" aria-describedby="descStartMin" disabled></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setsec">
+        <div class="setsec-l"><h2>Notifications</h2><p>Windows notifications for recording events.</p></div>
+        <div class="setsec-r">
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblNotifyStarted">Recording started</span><span class="setdesc" id="descNotifyStarted">Show a notification when a game session begins.</span></div>
+            <button type="button" class="switch" id="swNotifyStarted" role="switch" aria-checked="false" aria-labelledby="lblNotifyStarted" aria-describedby="descNotifyStarted" disabled></button>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblNotifyFinished">Recording finished</span><span class="setdesc" id="descNotifyFinished">Show a summary when a session ends and its report is ready.</span></div>
+            <button type="button" class="switch" id="swNotifyFinished" role="switch" aria-checked="false" aria-labelledby="lblNotifyFinished" aria-describedby="descNotifyFinished" disabled></button>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblNotifyErrors">Recording errors</span><span class="setdesc" id="descNotifyErrors">Notify when telemetry stops unexpectedly.</span></div>
+            <button type="button" class="switch" id="swNotifyErrors" role="switch" aria-checked="false" aria-labelledby="lblNotifyErrors" aria-describedby="descNotifyErrors" disabled></button>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl" id="lblTray">Show tray icon</span><span class="setdesc" id="descTray">Keep Pols Hub reachable from the notification area.</span></div>
+            <button type="button" class="switch" id="swTray" role="switch" aria-checked="false" aria-labelledby="lblTray" aria-describedby="descTray" disabled></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="setsec">
+        <div class="setsec-l"><h2>Hub and data</h2><p>Where Pols Hub listens and keeps its files.</p></div>
+        <div class="setsec-r">
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl">Local hub address</span><span class="setdesc">Reachable only from this PC.</span></div>
+            <div class="setval"><code id="hubUrl"></code><button type="button" class="linkbtn" id="btnCopyHub">Copy</button><button type="button" class="linkbtn" id="btnOpenHub">Open</button></div>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl">Data folder</span><span class="setdesc">Sessions, reports and frame-time samples.</span></div>
+            <div class="setval"><code id="dataDir">Loading...</code><button type="button" class="linkbtn" id="btnCopyData" disabled>Copy</button><button type="button" class="linkbtn" id="btnOpenData" disabled>Open folder</button></div>
+          </div>
+          <div class="setrow">
+            <div class="setrow-t"><span class="setlbl">Recorded sessions</span><span class="setdesc">Kept across all games.</span></div>
+            <div class="setval"><span id="sessCount">Loading...</span></div>
+          </div>
+        </div>
+      </div>
+
+      <p class="set-foot">Everything stays on this PC. Pols Hub does not upload recordings.</p>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="/anomaly-core.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const isNum = v => typeof v === 'number' && isFinite(v);
+const numOr = (a, b) => isNum(a) ? a : (isNum(b) ? b : null);
+const DAY = 86400000;
+const errMsg = e => (e && e.message) ? e.message : String(e);
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+const pad2 = n => String(n).padStart(2, '0');
+const fmt1 = v => isNum(v) ? v.toFixed(1) : 'n/a';
+const fmtInt = v => isNum(v) ? Math.round(v).toLocaleString() : 'n/a';
+const meanOf = arr => { const v = arr.filter(isNum); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const deltaOf = (a, b) => isNum(a) && isNum(b) ? a - b : null;
+const SOURCE_LABEL = { steam: 'Steam', epic: 'Epic', gog: 'GOG', ea: 'EA', ubisoft: 'Ubisoft', manual: 'Manual' };
+const TYPE_LABELS = {
+  stutter: 'Frame-time spikes', fps_drop: 'Sustained FPS drop', perf_dip: 'GPU performance dip',
+  gpu_usage_drop: 'GPU usage drop', gpu_power_drop: 'GPU power drop', gpu_clock_drop: 'GPU clock drop',
+  gpu_voltage_drop: 'GPU voltage drop', vram_drop: 'VRAM drop', slow_drift: 'Slow memory growth',
+  cpu_throttle: 'CPU throttling', cpu_thermal: 'CPU thermal spike', fan_anomaly: 'Fan anomaly',
+  thermal_spike: 'Thermal spike', cooling_anomaly: 'Cooling delta spike', bad_sample: 'Bad sample'
+};
+const typeLabel = (type, title) => TYPE_LABELS[type] || title || type || 'Anomaly';
+const SEV = {
+  high: { color: '#ff5c4d', band: 0.17, tag: 'HIGH', name: 'High' },
+  med: { color: '#fbbf24', band: 0.15, tag: 'MED', name: 'Medium' },
+  low: { color: '#8290a8', band: 0.12, tag: 'LOW', name: 'Low' }
+};
+const sevOf = s => SEV[s] ? s : 'low';
+const PALETTE = [
+  { bg: '#2a1513', fg: '#ff9a8c' }, { bg: '#2b2110', fg: '#fbc96a' }, { bg: '#0f2231', fg: '#7fd4ff' },
+  { bg: '#0f2a21', fg: '#6ee7b7' }, { bg: '#201733', fg: '#c4a7ff' }, { bg: '#0e2b2d', fg: '#5fe0d0' },
+  { bg: '#2c1420', fg: '#ff9bc0' }, { bg: '#1a2130', fg: '#b3c0d6' }
+];
+const hashStr = s => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; };
+function monogram(label) {
+  const words = String(label || '').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  if (!words.length) return '?';
+  const last = words[words.length - 1];
+  if (words.length >= 2 && /^\d+$/.test(last)) return (words[0][0] + last).toUpperCase().slice(0, 3);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return words[0].slice(0, 2).toUpperCase();
+}
+function tileHtml(name, seed, cls) {
+  const p = PALETTE[hashStr(seed || name) % PALETTE.length];
+  return '<span class="tile ' + (cls || '') + '" style="--tb:' + p.bg + ';--tc:' + p.fg + '" aria-hidden="true"><span class="mono-txt">' + esc(monogram(name)) + '</span></span>';
+}
+const normKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const baseName = p => String(p || '').split(/[\\/]/).pop().trim();
+const exeKey = p => baseName(p).toLowerCase();
+const exeStem = p => baseName(p).replace(/\.[^.]*$/, '');
+function cleanRunLabel(label) {
+  const raw = String(label || '').trim();
+  const cleaned = raw.replace(/\s*(?:[-:|\u2013\u2014]\s*)?adrenalin\b.*$/i, '').replace(/[\s\-:|\u2013\u2014]+$/, '').trim();
+  return cleaned || raw;
+}
+function matchTracked(meta, list) {
+  if (meta.gameId) { const byId = list.find(x => x.id === meta.gameId); if (byId) return byId; }
+  const ek = exeKey(meta.gameExe);
+  if (ek) { const byExe = list.find(x => exeKey(x.exe) === ek); if (byExe) return byExe; }
+  const nk = normKey(cleanRunLabel(meta.label));
+  if (nk) { const byLabel = list.find(x => normKey(x.label) === nk || normKey(exeStem(x.exe)) === nk); if (byLabel) return byLabel; }
+  return null;
+}
+const startMs = r => { const t = Date.parse(r && r.startedAt); return isNaN(t) ? 0 : t; };
+const totalMs = g => g.runs.reduce((a, r) => a + (isNum(r.durationMs) ? r.durationMs : 0), 0);
+const runAvg = r => numOr((r.summary || {}).fpsAvg, (anEntry(r) || {}).status === 'ready' ? anEntry(r).fpsAvg : null);
+const runLow = r => numOr((r.summary || {}).fps1Low, (anEntry(r) || {}).status === 'ready' ? anEntry(r).fps1Low : null);
+
+let games = [], runs = [];
+let gamesLoaded = false, runsLoaded = false, gamesError = '', runsError = '';
+let gamesSeq = 0, runsSeq = 0;
+let model = { tracked: [], untracked: [], all: [], byKey: new Map() };
+let selKey = null, selUserChosen = false, view = 'library', searchTerm = '';
+let cmpSel = [], historyExpanded = false;
+const HISTORY_CAP = 5;
+let rec = null, recLoaded = false, recErr = false, recPollBusy = false, recStarting = null, stopInFlight = false;
+const autoPending = new Set();
+let scanning = false;
+let settingsData = null, autostartData = null, settingsErr = '', settingsSeq = 0, dataOpenPending = false;
+const settingsPending = new Set();
+const SETTING_SWITCHES = [
+  { id: 'swAutostart', key: 'autostart' },
+  { id: 'swStartMin', key: 'startMinimized' },
+  { id: 'swNotifyStarted', key: 'notifyStarted' },
+  { id: 'swNotifyFinished', key: 'notifyFinished' },
+  { id: 'swNotifyErrors', key: 'notifyErrors' },
+  { id: 'swTray', key: 'showTrayIcon' }
+];
+
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => { t.hidden = true; }, 4200);
+}
+
+async function api(url, opts) {
+  const init = Object.assign({ cache: 'no-store' }, opts || {});
+  let resp;
+  try { resp = await fetch(url, init); } catch (e) { throw new Error('cannot reach the hub'); }
+  const text = await resp.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!resp.ok) throw new Error((data && data.error) || ('request failed (HTTP ' + resp.status + ')'));
+  return data;
+}
+const jsonInit = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body == null ? {} : body) });
+const postJson = (url, body) => api(url, jsonInit('POST', body));
+const putJson = (url, body) => api(url, jsonInit('PUT', body));
+const patchJson = (url, body) => api(url, jsonInit('PATCH', body));
+
+function rebuildModel() {
+  const tracked = games.map(g => {
+    const id = String(g.id || '');
+    const label = g.label || id;
+    return { key: 'g:' + id, tracked: true, id, label, title: label, exe: g.exe || '', source: g.source || 'manual', game: g, runs: [] };
+  });
+  const untrackedMap = new Map();
+  for (const r of runs) {
+    const t = matchTracked({ gameId: r.gameId, gameExe: r.gameExe, label: r.label }, tracked);
+    if (t) { t.runs.push(r); continue; }
+    const clean = cleanRunLabel(r.label || r.id);
+    const key = 'u:' + (normKey(clean) || String(r.id));
+    let u = untrackedMap.get(key);
+    if (!u) {
+      u = { key, tracked: false, id: key, label: clean, title: clean, exe: '', source: 'Untracked', game: null, runs: [] };
+      untrackedMap.set(key, u);
+    }
+    if (!u.exe && r.gameExe) u.exe = baseName(r.gameExe);
+    if (r.source && r.source !== 'pols') u.source = 'Imported';
+    u.runs.push(r);
+  }
+  const untracked = Array.from(untrackedMap.values());
+  tracked.concat(untracked).forEach(g => g.runs.sort((a, b) => startMs(b) - startMs(a)));
+  const lastOf = g => g.runs.length ? startMs(g.runs[0]) : -1;
+  tracked.sort((a, b) => (lastOf(b) - lastOf(a)) || a.title.localeCompare(b.title));
+  untracked.sort((a, b) => lastOf(b) - lastOf(a));
+  const all = tracked.concat(untracked);
+  model = { tracked, untracked, all, byKey: new Map(all.map(g => [g.key, g])) };
+}
+
+function defaultKey() {
+  const withRuns = model.tracked.find(g => g.runs.length);
+  if (withRuns) return withRuns.key;
+  if (model.tracked[0]) return model.tracked[0].key;
+  if (model.untracked[0]) return model.untracked[0].key;
+  return null;
+}
+function ensureSelection() {
+  if (selKey && model.byKey.has(selKey) && selUserChosen) return;
+  setSelection(defaultKey());
+}
+function setSelection(key, byUser) {
+  selUserChosen = !!byUser && !!key;
+  if (key !== selKey) { selKey = key; cmpSel = []; historyExpanded = false; }
+}
+const selGroup = () => model.byKey.get(selKey) || null;
+
+function recActive() { return !!(rec && rec.active); }
+function recState() { return rec ? String(rec.state || (rec.active ? 'recording' : 'idle')) : 'idle'; }
+function recBusy() { return recStarting !== null || recActive(); }
+function recGroupKey() {
+  if (!recActive()) return null;
+  const t = matchTracked({ gameId: rec.gameId, gameExe: rec.exe, label: rec.label }, model.tracked);
+  if (t) return t.key;
+  const k = 'u:' + normKey(cleanRunLabel(rec.label));
+  return model.byKey.has(k) ? k : null;
+}
+
+const anCache = new Map();
+const anPending = new Set();
+const anQueue = [];
+let anActive = 0;
+const ANALYSIS_CONCURRENCY = 2;
+const ANOMALY_SENSITIVITY = 'balanced';
+const runKeyOf = r => [r.id, r.sampleCount == null ? '' : r.sampleCount, r.durationMs == null ? '' : r.durationMs].join('|');
+const anEntry = r => anCache.get(runKeyOf(r)) || null;
+
+function parsePolsBuffer(buf) {
+  if (!(buf instanceof ArrayBuffer)) throw new Error('invalid recording buffer');
+  const len = buf.byteLength;
+  if (len < 20) throw new Error('file too short');
+  const bytes = new Uint8Array(buf);
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (magic !== 'POLS' && magic !== 'NPF1') throw new Error('not a Pols recording');
+  const dv = new DataView(buf);
+  const hlen = dv.getUint32(8, true);
+  const n = dv.getUint32(12, true);
+  const nc = dv.getUint16(16, true);
+  if (hlen === 0 || 20 + hlen > len) throw new Error('corrupt header length');
+  if (n > 50000000) throw new Error('sample count too large');
+  const rec = 4 + nc * 4;
+  const off = 20 + hlen;
+  if (off + n * rec > len) throw new Error('truncated recording');
+  let header;
+  try {
+    header = JSON.parse(new TextDecoder('utf-8').decode(bytes.subarray(20, 20 + hlen)));
+  } catch (e) {
+    throw new Error('corrupt header JSON');
+  }
+  if (!header || typeof header !== 'object' || Array.isArray(header)) throw new Error('corrupt header');
+  const rawCols = Array.isArray(header.columns) ? header.columns : [];
+  const cols = rawCols.map((c, i) => (c && typeof c === 'object' && typeof c.key === 'string') ? c : { key: '__col' + i, label: '' });
+  const T = new Float64Array(n);
+  const S = cols.map(() => new Float64Array(n));
+  for (let i = 0; i < n; i++) {
+    const p = off + i * rec;
+    T[i] = dv.getUint32(p, true);
+    for (let c = 0; c < cols.length; c++) {
+      S[c][i] = c < nc ? dv.getFloat32(p + 4 + c * 4, true) : NaN;
+    }
+  }
+  return { T, S, cols, header, n };
+}
+
+function lowerBound(T, t) {
+  let lo = 0, hi = T.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (T[m] < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+function analyzeParsed(parsed, core) {
+  const { T, S, cols, header, n } = parsed;
+  const res = core.detectAnomalies(T, S, cols, header, { sensitivity: ANOMALY_SENSITIVITY });
+  const events = Array.isArray(res && res.events) ? res.events : [];
+  core.anScoreEvents(events);
+  const episodes = core.anBuildEpisodes(events, T) || [];
+  const t0 = n > 0 ? T[0] : 0;
+  const span = n > 1 ? Math.max(0, T[n - 1] - T[0]) : 0;
+  const hdrDur = isNum(+header.durationMs) && +header.durationMs > 0 ? +header.durationMs : 0;
+  const durationMs = hdrDur || span;
+  const colIdx = key => cols.findIndex(c => c.key === key);
+  const fi = colIdx('fps'), fr = colIdx('frame_ms');
+  const fpsCol = fi >= 0 ? S[fi] : null;
+  let dt = 0;
+  {
+    const diffs = [];
+    for (let i = 1; i < Math.min(n, 4000); i++) { const d = T[i] - T[i - 1]; if (d > 0 && isFinite(d)) diffs.push(d); }
+    if (diffs.length) { diffs.sort((a, b) => a - b); dt = diffs[diffs.length >> 1]; }
+  }
+  let epHigh = 0, peak = 0;
+  const epList = episodes.map(ep => {
+    const sev = sevOf(ep.severity);
+    if (sev === 'high') epHigh++;
+    if (isNum(ep.impact) && ep.impact > peak) peak = ep.impact;
+    let minFps = null, minT = null;
+    if (fpsCol) {
+      for (let i = lowerBound(T, ep.start); i < n && T[i] <= ep.end; i++) {
+        const v = fpsCol[i];
+        if (isFinite(v) && (minFps === null || v < minFps)) { minFps = v; minT = T[i] - t0; }
+      }
+    }
+    return {
+      start: ep.start - t0, end: ep.end - t0, severity: sev,
+      impact: isNum(ep.impact) ? ep.impact : null, type: ep.primaryType || '', title: ep.title || '',
+      minFps, minT
+    };
+  });
+  let high = 0, med = 0, low = 0;
+  for (const ev of events) {
+    const sev = sevOf(ev.severity);
+    if (sev === 'high') high++; else if (sev === 'med') med++; else low++;
+  }
+  let fpsAvg = null, fps1Low = null;
+  const fpsSeries = [];
+  if (fpsCol) {
+    const step = Math.max(1, Math.ceil(n / 240));
+    let sum = 0, cnt = 0;
+    const pos = [];
+    for (let i = 0; i < n; i++) {
+      const v = fpsCol[i];
+      if (isFinite(v)) { sum += v; cnt++; if (v > 0) pos.push(v); }
+    }
+    fpsAvg = cnt ? sum / cnt : null;
+    if (pos.length) {
+      const sorted = Float64Array.from(pos).sort();
+      const k = Math.max(1, Math.floor(sorted.length * 0.01));
+      let s = 0;
+      for (let j = 0; j < k; j++) s += sorted[j];
+      fps1Low = s / k;
+    }
+    for (let i = 0; i < n; i += step) {
+      let sT = 0, sV = 0, c = 0;
+      for (let j = i; j < Math.min(n, i + step); j++) {
+        const v = fpsCol[j];
+        if (isFinite(v)) { sT += T[j]; sV += v; c++; }
+      }
+      if (c) fpsSeries.push([sT / c - t0, sV / c]);
+    }
+  }
+  let frameP99 = null;
+  if (fr >= 0) {
+    const arr = [];
+    for (let i = 0; i < n; i++) { const v = S[fr][i]; if (isFinite(v) && v > 0) arr.push(v); }
+    if (arr.length) {
+      const sorted = Float64Array.from(arr).sort();
+      frameP99 = sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.99) - 1)];
+    }
+  }
+  return {
+    status: 'ready', events: events.length, episodes: episodes.length, epList,
+    highEp: epHigh, high, med, low, peakImpact: peak,
+    eventsPerHour: durationMs > 0 ? events.length / (durationMs / 3600000) : 0,
+    durationMs, spanMs: span || durationMs, sampleCount: n,
+    fpsAvg, fps1Low, frameP99, fpsSeries, sampleIntervalMs: dt
+  };
+}
+
+async function analyzeRun(run) {
+  try {
+    const core = window.PolsAnomaly;
+    if (!core || typeof core.detectAnomalies !== 'function' || typeof core.anScoreEvents !== 'function' || typeof core.anBuildEpisodes !== 'function') {
+      throw new Error('anomaly detector unavailable');
+    }
+    const resp = await fetch('/api/runs/' + encodeURIComponent(run.id) + '/pols', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('recording download failed (HTTP ' + resp.status + ')');
+    const buf = await resp.arrayBuffer();
+    return analyzeParsed(parsePolsBuffer(buf), core);
+  } catch (e) {
+    return { status: 'error', error: errMsg(e) };
+  }
+}
+
+function pumpAnalyses() {
+  while (anActive < ANALYSIS_CONCURRENCY && anQueue.length) {
+    const job = anQueue.shift();
+    anActive++;
+    analyzeRun(job.run).then(entry => finishAnalysis(job, entry), e => finishAnalysis(job, { status: 'error', error: errMsg(e) }));
+  }
+}
+function finishAnalysis(job, entry) {
+  anActive--;
+  anPending.delete(job.key);
+  if (runs.some(r => runKeyOf(r) === job.key)) anCache.set(job.key, entry);
+  pumpAnalyses();
+  scheduleRender();
+}
+function scheduleAnalyses() {
+  const live = new Set();
+  const sel = selGroup();
+  const selIds = new Set(sel ? sel.runs.map(r => r.id) : []);
+  for (const r of runs) {
+    const k = runKeyOf(r);
+    live.add(k);
+    if (!anCache.has(k) && !anPending.has(k)) {
+      anPending.add(k);
+      anQueue.push({ key: k, run: r, prio: 1 });
+    }
+  }
+  for (let i = anQueue.length - 1; i >= 0; i--) {
+    if (!live.has(anQueue[i].key)) { anPending.delete(anQueue[i].key); anQueue.splice(i, 1); }
+  }
+  anQueue.forEach(j => { j.prio = selIds.has(j.run.id) ? 0 : 1; });
+  anQueue.sort((a, b) => a.prio - b.prio);
+  pumpAnalyses();
+}
+function pruneAnalysisCache() {
+  const keys = new Set(runs.map(runKeyOf));
+  for (const [k, v] of anCache) if (!keys.has(k) || v.status === 'error') anCache.delete(k);
+}
+
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderAll(); });
+}
+
+function afterDataChange() {
+  rebuildModel();
+  ensureSelection();
+  scheduleAnalyses();
+  updateLoadNote();
+  scheduleRender();
+}
+function updateLoadNote() {
+  const parts = [];
+  if (gamesError) parts.push('games');
+  if (runsError) parts.push('sessions');
+  const el = $('loadNote');
+  el.hidden = !parts.length;
+  el.textContent = parts.length ? 'Cannot reach the hub for ' + parts.join(' and ') + ': ' + (gamesError || runsError) + '. Retrying every 30 seconds.' : '';
+}
+
+async function loadGames() {
+  const seq = ++gamesSeq;
+  try {
+    const data = await api('/api/games');
+    if (seq !== gamesSeq) return;
+    games = Array.isArray(data && data.games) ? data.games : [];
+    gamesError = '';
+  } catch (e) {
+    if (seq !== gamesSeq) return;
+    gamesError = errMsg(e);
+  }
+  gamesLoaded = true;
+  afterDataChange();
+}
+async function loadRuns() {
+  const seq = ++runsSeq;
+  try {
+    const data = await api('/api/runs');
+    if (seq !== runsSeq) return;
+    runs = Array.isArray(data && data.runs) ? data.runs : [];
+    runsError = '';
+    pruneAnalysisCache();
+  } catch (e) {
+    if (seq !== runsSeq) return;
+    runsError = errMsg(e);
+  }
+  runsLoaded = true;
+  afterDataChange();
+}
+
+function setHtml(el, html) {
+  if (!el || el._html === html) return false;
+  const active = document.activeElement;
+  const fk = active && el.contains(active) && active.dataset ? active.dataset.fk : null;
+  el._html = html;
+  el.innerHTML = html;
+  if (fk) {
+    const n = Array.from(el.querySelectorAll('[data-fk]')).find(x => x.dataset.fk === fk);
+    if (n) n.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+function niceNum(range, round) {
+  const exp = Math.floor(Math.log10(range));
+  const f = range / Math.pow(10, exp);
+  let nf;
+  if (round) nf = f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10;
+  else nf = f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10;
+  return nf * Math.pow(10, exp);
+}
+function niceTicks(min, max, count) {
+  if (!(max > min)) { min -= 1; max += 1; }
+  const step = niceNum(niceNum(max - min, false) / count, true);
+  const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+  const out = [];
+  for (let i = 0; i < 20; i++) {
+    const v = lo + i * step;
+    if (v > hi + step / 2) break;
+    out.push(+v.toFixed(6));
+  }
+  return out;
+}
+
+function fpsChartSvg(e, W) {
+  const H = 196, x0 = 40, x1 = W - 8, y0 = 16, y1 = H - 26;
+  const s = e.fpsSeries;
+  let vmin = Infinity, vmax = -Infinity;
+  for (const p of s) { if (p[1] < vmin) vmin = p[1]; if (p[1] > vmax) vmax = p[1]; }
+  const ticks = niceTicks(vmin, vmax, 4);
+  const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const span = e.spanMs > 0 ? e.spanMs : Math.max(1, s[s.length - 1][0]);
+  const X = t => x0 + Math.min(1, Math.max(0, t / span)) * (x1 - x0);
+  const Y = v => y1 - ((v - lo) / ((hi - lo) || 1)) * (y1 - y0);
+  let out = '';
+  for (const v of ticks) {
+    const y = Y(v);
+    out += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#1d2433" stroke-width="1"/>';
+    out += '<text class="ax" x="' + (x0 - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + Math.round(v) + '</text>';
+  }
+  for (const ep of e.epList) {
+    const a = X(ep.start), b = X(ep.end), w = Math.max(3, b - a);
+    const sv = SEV[ep.severity];
+    const label = sv.name + ' anomaly, ' + typeLabel(ep.type, ep.title) + ', ' + (ep.impact == null ? 'impact n/a' : Math.round(ep.impact) + '/100 impact');
+    out += '<rect x="' + a.toFixed(1) + '" y="' + y0 + '" width="' + w.toFixed(1) + '" height="' + (y1 - y0) + '" fill="' + sv.color + '" fill-opacity="' + sv.band + '"><title>' + esc(label) + '</title></rect>';
+    if (w >= 28) out += '<text class="bandlbl" x="' + (a + w / 2).toFixed(1) + '" y="' + (y0 + 11) + '" text-anchor="middle" fill="' + sv.color + '">' + sv.tag + '</text>';
+  }
+  const pts = s.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ');
+  out += '<polyline fill="none" stroke="#5ec8ff" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" points="' + pts + '"/>';
+  for (const ep of e.epList) {
+    if (ep.minFps == null || ep.minT == null) continue;
+    out += '<circle cx="' + X(ep.minT).toFixed(1) + '" cy="' + Y(ep.minFps).toFixed(1) + '" r="3.6" fill="' + SEV[ep.severity].color + '"/>';
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = span * i / 4, mins = t / 60000;
+    const txt = (mins >= 10 ? Math.round(mins) : mins.toFixed(1)) + 'm';
+    const anchor = i === 0 ? 'start' : i === 4 ? 'end' : 'middle';
+    out += '<text class="ax" x="' + (i === 0 ? x0 : i === 4 ? x1 : X(t)).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '">' + txt + '</text>';
+  }
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="FPS over the last session with anomaly episodes">' + out + '</svg>';
+}
+
+function trendSvg(pts, W) {
+  const H = 156, x0 = 40, x1 = W - 12, y0 = 12, y1 = H - 24;
+  const vals = [];
+  pts.forEach(p => { if (p.avg != null) vals.push(p.avg); if (p.low != null) vals.push(p.low); });
+  const ticks = niceTicks(Math.min.apply(null, vals), Math.max.apply(null, vals), 3);
+  const lo = ticks[0], hi = ticks[ticks.length - 1];
+  const n = pts.length;
+  const X = i => n > 1 ? x0 + i * (x1 - x0) / (n - 1) : (x0 + x1) / 2;
+  const Y = v => y1 - ((v - lo) / ((hi - lo) || 1)) * (y1 - y0);
+  let out = '';
+  ticks.forEach(v => {
+    const y = Y(v);
+    out += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + y.toFixed(1) + '" y2="' + y.toFixed(1) + '" stroke="#1d2433" stroke-width="1"/>';
+    out += '<text class="ax" x="' + (x0 - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end">' + Math.round(v) + '</text>';
+  });
+  [['avg', '#5ec8ff'], ['low', '#fbbf24']].forEach(([k, col]) => {
+    const line = [];
+    pts.forEach((p, i) => { if (p[k] != null) line.push(X(i).toFixed(1) + ',' + Y(p[k]).toFixed(1)); });
+    if (line.length > 1) out += '<polyline fill="none" stroke="' + col + '" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="' + line.join(' ') + '"/>';
+    pts.forEach((p, i) => { if (p[k] != null) out += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(p[k]).toFixed(1) + '" r="3.4" fill="' + col + '"/>'; });
+  });
+  pts.forEach((p, i) => {
+    const anchor = i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle';
+    out += '<text class="ax" x="' + X(i).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + anchor + '">' + esc(p.label) + '</text>';
+  });
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Average FPS and 1% low across recent sessions">' + out + '</svg>';
+}
+
+function dayLabel(iso, short) {
+  const d = new Date(iso);
+  if (isNaN(d)) return 'n/a';
+  const sod = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((sod(new Date()) - sod(d)) / DAY);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return short ? 'Yest.' : 'Yesterday';
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+const fmtTime = d => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function fmtWhenRel(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return 'Unknown time';
+  const dl = dayLabel(iso, false);
+  return (dl === 'Today' || dl === 'Yesterday') ? dl + ' ' + fmtTime(d) : dl + ', ' + fmtTime(d);
+}
+function fmtDur(ms) {
+  if (!isNum(ms) || ms < 0) return 'n/a';
+  const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (h) return h + 'h ' + m + 'm';
+  if (m) return m + 'm ' + sec + 's';
+  return sec + 's';
+}
+function fmtTotal(ms) {
+  const s = Math.floor((ms || 0) / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? h + 'h ' + m + 'm' : m + 'm';
+}
+function fmtClock(ms) {
+  const s = Math.max(0, Math.floor((ms || 0) / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? h + ':' + pad2(m) + ':' + pad2(s % 60) : pad2(m) + ':' + pad2(s % 60);
+}
+function lastPlayedText(iso) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return 'last played unknown';
+  const mins = (Date.now() - t) / 60000;
+  if (mins < 1) return 'last played just now';
+  if (mins < 60) return 'last played ' + Math.round(mins) + 'm ago';
+  if (mins < 1440) return 'last played ' + Math.round(mins / 60) + 'h ago';
+  const dl = dayLabel(iso, false);
+  return 'last played ' + (dl === 'Yesterday' ? 'yesterday' : dl);
+}
+
+function railBadge(g, live) {
+  if (live) return { cls: 't-live', text: 'Live' };
+  if (!g.runs.length) return { cls: 't-mute', text: 'No runs' };
+  const e = anEntry(g.runs[0]);
+  if (!e) return { cls: 't-mute', text: 'Checking' };
+  if (e.status === 'error') return { cls: 't-mute', text: 'Unreadable' };
+  if (!e.episodes) return { cls: 't-ok', text: 'Clean' };
+  return { cls: e.highEp ? 't-hi' : 't-ep', text: plural(e.episodes, 'episode') };
+}
+function railSub(g, live) {
+  if (live) return 'Recording: <span class="js-elapsed"></span>';
+  if (!g.runs.length) return g.tracked ? 'No sessions yet' : 'Not tracked';
+  if (!g.tracked) return esc(g.exe ? 'Not tracked, ' + g.exe : 'Not tracked, ' + plural(g.runs.length, 'session'));
+  return esc(plural(g.runs.length, 'session') + ', ' + fmtTotal(totalMs(g)));
+}
+function rowHtml(g) {
+  const sel = view === 'library' && g.key === selKey;
+  const live = recGroupKey() === g.key;
+  const bdg = railBadge(g, live);
+  const cls = 'row' + (sel ? ' sel' : '') + (g.tracked ? '' : ' untr');
+  const btn = '<button type="button" class="rowbtn" data-key="' + esc(g.key) + '" data-fk="row:' + esc(g.key) + '" aria-label="' + esc(g.title) + '"' + (sel ? ' aria-current="true"' : '') + '>' +
+    tileHtml(g.title, g.key, 'tile-34') +
+    '<span class="rtext"><span class="rtitle">' + esc(g.title) + '</span><span class="rsub' + (live ? ' live' : '') + '">' + railSub(g, live) + '</span></span>' +
+    '<span class="rbadge ' + bdg.cls + '">' + esc(bdg.text) + '</span>' +
+    '<span class="sdot ' + bdg.cls + '" aria-hidden="true"></span></button>';
+  const act = g.tracked ? '' : '<a class="rowact" href="/games">Add game →</a>';
+  return '<div class="' + cls + '">' + btn + act + '</div>';
+}
+function renderRail() {
+  const term = searchTerm.trim();
+  const q = term.toLowerCase();
+  const match = g => !q || g.title.toLowerCase().includes(q) || (g.exe || '').toLowerCase().includes(q);
+  const tr = model.tracked.filter(match), un = model.untracked.filter(match);
+  let h = '';
+  if (!gamesLoaded && !runsLoaded) {
+    h = '<p class="railnote">Loading games...</p>';
+  } else {
+    h += '<div class="grouplabel">Games, ' + model.tracked.length + ' tracked</div>';
+    if (!model.tracked.length) h += '<p class="railnote">No tracked games yet. Add a game or scan installed games.</p>';
+    tr.forEach(g => { h += rowHtml(g); });
+    if (model.untracked.length) {
+      h += '<div class="grouplabel gap">Untracked, ' + model.untracked.length + '</div>';
+      un.forEach(g => { h += rowHtml(g); });
+    }
+    if (q && !tr.length && !un.length) h += '<p class="railnote">No games match "' + esc(term) + '".</p>';
+  }
+  setHtml($('railGroups'), h);
+  renderSwitcher();
+  updateElapsed();
+}
+function renderSwitcher() {
+  const sel = $('gameSwitch');
+  let o = '';
+  if (!model.all.length) o = '<option value="">No games yet</option>';
+  if (model.tracked.length) o += '<optgroup label="Tracked">' + model.tracked.map(g => '<option value="' + esc(g.key) + '">' + esc(g.title) + '</option>').join('') + '</optgroup>';
+  if (model.untracked.length) o += '<optgroup label="Untracked, ' + model.untracked.length + '">' + model.untracked.map(g => '<option value="' + esc(g.key) + '">' + esc(g.title) + '</option>').join('') + '</optgroup>';
+  setHtml(sel, o);
+  sel.value = selKey || '';
+}
+
+function updateElapsed() {
+  if (!recActive() || !rec.startedAt) return;
+  const t = Date.parse(rec.startedAt);
+  if (isNaN(t)) return;
+  const txt = fmtClock(Date.now() - t);
+  document.querySelectorAll('.js-elapsed').forEach(el => { if (el.textContent !== txt) el.textContent = txt; });
+}
+
+function renderActions(g) {
+  if (!g) { setHtml($('wsActions'), ''); return; }
+  const latest = g.runs[0];
+  let h = '';
+  if (g.tracked) {
+    const on = !!g.game.enabled, pend = autoPending.has(g.id);
+    h += '<button type="button" class="toggle" role="switch" aria-checked="' + (on ? 'true' : 'false') + '" data-action="toggle-auto" data-id="' + esc(g.id) + '" data-fk="act:auto"' + (pend ? ' disabled' : '') + '><span class="tdot" aria-hidden="true"></span>Auto-record ' + (on ? 'on' : 'off') + '</button>';
+    const busy = recBusy(), starting = recStarting === g.id;
+    h += '<button type="button" class="btn" data-action="record-now" data-id="' + esc(g.id) + '" data-fk="act:record"' + (busy ? ' disabled title="A recording is already active"' : '') + '>' + (starting ? 'Starting...' : 'Record now') + '</button>';
+  } else {
+    h += '<a class="btn" href="/games" data-fk="act:add">Add game →</a>';
+  }
+  h += latest
+    ? '<a class="btn primary" href="/run/' + encodeURIComponent(latest.id) + '" data-fk="act:report">Open latest report →</a>'
+    : '<button type="button" class="btn primary" disabled>Open latest report →</button>';
+  setHtml($('wsActions'), h);
+}
+
+function renderRecStrip(g) {
+  const el = $('recStrip');
+  let cls = '', main = '', side = '';
+  if (recActive()) {
+    const stopping = recState() === 'stopping';
+    const label = rec.label || rec.gameId || rec.exe || 'Game';
+    const started = rec.startedAt
+      ? 'Started ' + fmtTime(new Date(rec.startedAt)) + (rec.exe ? ' from ' + rec.exe : '')
+      : (rec.exe ? 'From ' + rec.exe : '');
+    cls = 'live';
+    main = '<span class="rdot live" aria-hidden="true"></span><div><div class="rs-title">' + (stopping ? 'Stopping' : 'Recording') + ': ' + esc(label) + ', <span class="js-elapsed"></span> elapsed</div><div class="rs-sub">' + esc(started) + '</div></div>';
+    side = '<span class="rs-hint">Stops automatically when the game exits</span><button type="button" class="btn danger" data-action="stop" data-fk="act:stop"' + (stopping || stopInFlight ? ' disabled' : '') + '>' + (stopInFlight ? 'Stopping...' : 'Stop recording') + '</button>';
+  } else if (!recLoaded) {
+    main = '<div><div class="rs-sub">Checking recording status...</div></div>';
+  } else if (recErr) {
+    main = '<span class="rdot off" aria-hidden="true"></span><div><div class="rs-title">Recording status unavailable</div><div class="rs-sub">Retrying every 1.5 seconds.</div></div>';
+  } else if (g && g.tracked && g.game.enabled) {
+    cls = 'armed';
+    main = '<span class="rdot ok" aria-hidden="true"></span><div><div class="rs-title">Armed: waiting for ' + esc(g.title) + ' to launch</div><div class="rs-sub">' + (g.exe ? esc(g.exe) + ' is tracked. ' : '') + 'Auto-record starts the session when the game launches.</div></div>';
+    side = '<span class="rs-hint">Not running</span>';
+  } else if (g && g.tracked) {
+    main = '<span class="rdot off" aria-hidden="true"></span><div><div class="rs-title">Auto-record is off for ' + esc(g.title) + '</div><div class="rs-sub">Record now can start a session manually.</div></div>';
+    side = '<span class="rs-hint">Not running</span>';
+  } else if (g) {
+    main = '<span class="rdot off" aria-hidden="true"></span><div><div class="rs-title">' + esc(g.title) + ' is not tracked</div><div class="rs-sub">Add the game to auto-record its sessions.</div></div>';
+    side = '<span class="rs-hint">Not running</span>';
+  }
+  el.className = 'recstrip' + (cls ? ' ' + cls : '');
+  el.hidden = !main;
+  setHtml(el, main ? '<div class="rs-main">' + main + '</div><div class="rs-side">' + side + '</div>' : '');
+  updateElapsed();
+}
+
+function renderLiveUi() {
+  const g = selGroup();
+  renderActions(g);
+  renderRecStrip(g);
+  renderRail();
+}
+
+function kpi(label, value, sub, subCls, deltaHtml) {
+  return '<div class="kpi"><div class="kl">' + esc(label) + '</div>' +
+    '<div class="kv' + (value === 'n/a' || value === '…' ? ' na' : '') + '">' + esc(value) + '</div>' +
+    '<div class="ks' + (subCls ? ' ' + subCls : '') + '">' + esc(sub) + '</div>' + (deltaHtml || '') + '</div>';
+}
+function deltaHtml(d, suffix) {
+  if (!isNum(d)) return '';
+  const cls = d > 0.05 ? 'up' : d < -0.05 ? 'down' : 'flat';
+  const arrow = cls === 'up' ? '▲ ' : cls === 'down' ? '▼ ' : '';
+  const txt = (d > 0 ? '+' : d < 0 ? '-' : '') + Math.abs(d).toFixed(1);
+  return '<div class="kd ' + cls + '">' + arrow + txt + ' ' + esc(suffix) + '</div>';
+}
+
+function lastSessionHtml(g) {
+  const last = g.runs[0] || null;
+  const e = last ? anEntry(last) : null;
+  const state = !last ? 'none' : !e ? 'pending' : e.status === 'error' ? 'error' : 'ready';
+  const ready = state === 'ready';
+  const avg = last ? runAvg(last) : null;
+  const low = last ? runLow(last) : null;
+  const others = g.runs.slice(1);
+  const dAvg = avg != null ? deltaOf(avg, meanOf(others.map(runAvg))) : null;
+  const dLow = low != null ? deltaOf(low, meanOf(others.map(runLow))) : null;
+  let p99 = 'n/a', p99Sub = 'frame time';
+  if (state === 'pending') { p99 = '…'; p99Sub = 'Checking the recording'; }
+  else if (state === 'error') p99Sub = 'Recording unreadable';
+  else if (ready) {
+    if (isNum(e.frameP99)) p99 = e.frameP99.toFixed(1) + ' ms';
+    else p99Sub = 'frame_ms not recorded';
+  }
+  let epVal = 'n/a', epSub = 'Appears after the first session', epCls = '';
+  if (state === 'pending') { epVal = '…'; epSub = 'Checking the recording'; }
+  else if (state === 'error') epSub = 'Recording unreadable';
+  else if (ready) {
+    epVal = String(e.episodes);
+    if (!e.episodes) epSub = 'No anomalies flagged';
+    else if (e.highEp) { epSub = plural(e.highEp, 'high') + ' impact'; epCls = 'hi'; }
+    else epSub = 'Peak impact ' + Math.round(e.peakImpact || 0) + '/100';
+  }
+  const range = last
+    ? fmtWhenRel(last.startedAt) + (isNum(last.durationMs) ? ' to ' + fmtTime(new Date(startMs(last) + last.durationMs)) + ', ' + fmtDur(last.durationMs) : '')
+    : 'Appears after the first session';
+  let chart;
+  if (!last) chart = '<div class="chart-ph">FPS chart and anomaly markers appear here after the first session.</div>';
+  else if (state === 'pending') chart = '<div class="chart-ph">Analyzing this session...</div>';
+  else if (state === 'error') chart = '<div class="chart-ph">Recording unreadable: ' + esc(e.error) + '</div>';
+  else if (!e.fpsSeries.length) chart = '<div class="chart-ph">This recording has no FPS samples.</div>';
+  else chart = '<div class="chart-wrap">' + fpsChartSvg(e, Math.max(300, $('colMain').clientWidth || 640)) + '</div>';
+  const showChart = ready && e.fpsSeries.length > 0;
+  const rate = ready && e.sampleIntervalMs > 0 ? (Math.round(1000 / e.sampleIntervalMs * 10) / 10) + ' Hz' : 'samples';
+  const legend = showChart ? '<div class="chartlegend"><span class="lg"><i class="sw"></i>FPS</span><span class="lg"><i class="sw band"></i>Anomaly episode</span></div>' : '';
+  const foot = showChart
+    ? '<div class="chartfoot"><span>Stats from ' + fmtInt(e.sampleCount) + ' frames, ' + rate + '</span><a class="link" href="/run/' + encodeURIComponent(last.id) + '">Open full report →</a></div>'
+    : '';
+  return '<section class="sec" aria-labelledby="lastTitle">' +
+    '<div class="sec-head"><h2 id="lastTitle">Last session</h2><span class="sec-r">' + esc(range) + '</span></div>' +
+    '<div class="kpis">' +
+      kpi('Avg FPS', fmt1(avg), 'session average', '', deltaHtml(dAvg, 'vs game average')) +
+      kpi('1% low', fmt1(low), 'worst 1% of frames', '', deltaHtml(dLow, 'vs game average')) +
+      kpi('Frame p99', p99, p99Sub, '') +
+      kpi('Anomaly episodes', epVal, epSub, epCls) +
+    '</div>' +
+    '<div class="chartsec"><div class="sec-head"><h3>FPS over session</h3>' + legend + '</div>' + chart + foot + '</div>' +
+    '</section>';
+}
+
+function historyRowHtml(r) {
+  const e = anEntry(r);
+  const checked = cmpSel.includes(r.id);
+  const full = cmpSel.length >= 2 && !checked;
+  const when = fmtWhenRel(r.startedAt);
+  let an;
+  if (!e) an = '<span class="pill t-mute">Checking</span>';
+  else if (e.status === 'error') an = '<span class="pill t-err" title="' + esc(e.error) + '">Unreadable</span>';
+  else if (!e.episodes) an = '<span class="pill t-ok">Clean</span>';
+  else an = '<span class="pill ' + (e.highEp ? 't-hi' : 't-ep') + '">' + esc(plural(e.episodes, 'episode') + (e.highEp ? ', ' + e.highEp + ' high' : '')) + '</span>';
+  return '<div class="hrow">' +
+    '<div class="c-chk"><input type="checkbox" class="cmp" data-run="' + esc(r.id) + '" data-fk="cmp:' + esc(r.id) + '" aria-label="Select session ' + esc(when) + ' for comparison"' + (checked ? ' checked' : '') + (full ? ' disabled' : '') + '></div>' +
+    '<div class="c-when when">' + esc(when) + '</div>' +
+    '<div class="c-dur sub">' + esc(fmtDur(r.durationMs)) + '</div>' +
+    '<div class="c-fps">' + fmt1(runAvg(r)) + '</div>' +
+    '<div class="c-low">' + fmt1(runLow(r)) + '</div>' +
+    '<div class="c-an">' + an + '</div>' +
+    '<div class="c-open"><a class="link" href="/run/' + encodeURIComponent(r.id) + '">Open report →</a></div>' +
+    '</div>';
+}
+
+function historyHtml(g) {
+  const total = g.runs.length;
+  const cmpHint = cmpSel.length === 2 ? 'Ready to compare' : cmpSel.length === 1 ? '1 of 2 selected' : 'Select two to compare';
+  let h = '<section class="sec" aria-labelledby="histTitle"><div class="sec-head"><h2 id="histTitle">Session history</h2><div class="sec-tools"><span class="cmp-hint">' + cmpHint + '</span>' +
+    '<button type="button" class="btn" data-action="compare"' + (cmpSel.length === 2 ? '' : ' disabled') + '>Compare</button></div></div>';
+  if (!total) {
+    return h + '<div class="empty-row"><b>No sessions recorded yet</b><span>Each session adds a row here with start time, FPS, 1% low and anomalies.</span></div></section>';
+  }
+  const rows = historyExpanded ? g.runs : g.runs.slice(0, HISTORY_CAP);
+  h += '<div class="hhead" aria-hidden="true"><span></span><span>Started</span><span>Duration</span><span class="r">Avg FPS</span><span class="r">1% low</span><span>Anomalies</span><span></span></div>';
+  rows.forEach(r => { h += historyRowHtml(r); });
+  h += '<div class="hfoot"><span>Showing ' + rows.length + ' of ' + total + ' sessions</span><span class="right">' +
+    (total > HISTORY_CAP ? '<button type="button" class="linkbtn" data-action="history-toggle">' + (historyExpanded ? 'Show fewer' : 'Show all ' + total) + '</button>' : '') +
+    '<a class="link" href="/">View all sessions →</a></span></div>';
+  return h + '</section>';
+}
+
+function emptyHeroHtml(g) {
+  const enabled = !!g.game.enabled;
+  const note = enabled
+    ? (g.exe ? esc(g.exe) + ' is' : 'This game is') + ' already tracked, so there is nothing to set up.'
+    : 'Auto-record is off for this game. Turn it on to record sessions at launch.';
+  return '<section class="sec hero" aria-labelledby="heroTitle">' +
+    '<h2 id="heroTitle" class="big">No sessions yet</h2>' +
+    '<p class="lead">Launch ' + esc(g.title) + ' and Pols starts recording automatically. Or start a session now with Record now, and its stats appear here when it ends.</p>' +
+    '<ol class="steps">' +
+      '<li><span class="sn">01</span><b>Launch the game</b><span class="txt">Start the game from Steam, Epic or its own launcher. Pols notices the process.</span></li>' +
+      '<li><span class="sn">02</span><b>Auto-record starts</b><span class="txt">Recording begins at launch and stops when the game exits.</span></li>' +
+      '<li><span class="sn">03</span><b>Session appears here</b><span class="txt">Stats, FPS charts and anomalies show up in this workspace.</span></li>' +
+    '</ol>' +
+    '<div class="cta"><button type="button" class="btn primary" data-action="record-now" data-id="' + esc(g.id) + '"' + (recBusy() ? ' disabled' : '') + '>Record now</button><span class="note">' + note + '</span></div>' +
+    '</section>';
+}
+
+function acrossHtml(g) {
+  const pts = g.runs.slice(0, 5).reverse().map(r => ({ avg: runAvg(r), low: runLow(r), label: dayLabel(r.startedAt, true) }));
+  const n = g.runs.length;
+  const lastP = pts.length ? pts[pts.length - 1] : null;
+  const prevP = pts.length > 1 ? pts[pts.length - 2] : null;
+  const dAvg = lastP && prevP ? deltaOf(lastP.avg, prevP.avg) : null;
+  const dLow = lastP && prevP ? deltaOf(lastP.low, prevP.low) : null;
+  const plotted = pts.filter(p => p.avg != null).length;
+  const hasTrend = plotted >= 2;
+  const subHint = n < 2 ? 'Needs a second session' : '';
+  const dHint = (d) => d != null ? deltaHtml(d, 'vs previous') : (subHint ? '<div class="kd flat">' + esc(subHint) + '</div>' : '');
+  const chart = hasTrend
+    ? '<div class="trendlegend"><span class="lg"><i class="dot-lg avg"></i>Avg FPS</span><span class="lg"><i class="dot-lg low"></i>1% low</span></div>' +
+      trendSvg(pts, Math.max(260, $('colSide').clientWidth || 340))
+    : '<div class="trend-ph"><b>Needs 2+ sessions</b><span>Trend lines appear from session 2</span></div>';
+  const mAvg = meanOf(pts.map(p => p.avg)), mLow = meanOf(pts.map(p => p.low));
+  const note = hasTrend ? 'Mean of ' + plotted + ' sessions: ' + fmt1(mAvg) + ' FPS, 1% low ' + fmt1(mLow) : 'Mean of all sessions appears here';
+  return '<section class="sec" aria-labelledby="acrossTitle">' +
+    '<div class="sec-head"><h2 id="acrossTitle">Across sessions</h2><span class="sec-r">' + (n >= 2 ? 'Last ' + Math.min(5, n) + ' sessions' : 'Needs 2+ sessions') + '</span></div>' +
+    '<div class="across-pair">' +
+      kpi('Avg FPS', fmt1(lastP && lastP.avg), '', '', dHint(dAvg)) +
+      kpi('1% low', fmt1(lastP && lastP.low), '', '', dHint(dLow)) +
+    '</div>' +
+    '<div class="chartwrap" style="margin-top:14px">' + chart + '</div>' +
+    '<p class="foot-note">' + esc(note) + '</p>' +
+    '</section>';
+}
+
+function breakdownHtml(g) {
+  const map = new Map();
+  let total = 0, analyzed = 0, pending = 0;
+  g.runs.forEach(r => {
+    const e = anEntry(r);
+    if (!e) { pending++; return; }
+    if (e.status !== 'ready') return;
+    analyzed++;
+    e.epList.forEach(ep => {
+      total++;
+      const k = ep.type || 'unknown';
+      let b = map.get(k);
+      if (!b) { b = { label: typeLabel(ep.type, ep.title), count: 0, high: 0, med: 0, low: 0 }; map.set(k, b); }
+      b.count++;
+      b[ep.severity]++;
+    });
+  });
+  const rows = Array.from(map.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 4);
+  const max = rows.length ? rows[0].count : 1;
+  const headRight = !g.runs.length ? '0 episodes'
+    : analyzed === 0 ? (pending ? 'Checking sessions...' : 'No readable sessions')
+    : plural(total, 'episode') + ', ' + plural(analyzed, 'session');
+  let body = '';
+  if (!rows.length) body = '<p class="muted" style="margin:0 0 14px;font-size:12.5px">No anomalies flagged yet.</p>';
+  rows.forEach(b => {
+    const parts = [];
+    if (b.high) parts.push('high ' + b.high);
+    if (b.med) parts.push('medium ' + b.med);
+    if (b.low) parts.push('low ' + b.low);
+    const col = b.high ? SEV.high.color : b.med ? SEV.med.color : SEV.low.color;
+    body += '<div class="bk"><div class="bk-top"><div><div class="bk-l">' + esc(b.label) + '</div><div class="bk-s">' + esc(parts.join(', ')) + '</div></div><b class="bk-n">' + b.count + '</b></div>' +
+      '<div class="bar" role="img" aria-label="' + esc(b.label) + ': ' + b.count + '"><i style="width:' + Math.round(b.count / max * 100) + '%;--bc:' + col + '"></i></div></div>';
+  });
+  let last = 'No sessions yet';
+  const le = g.runs.length ? anEntry(g.runs[0]) : null;
+  if (g.runs.length) {
+    if (!le) last = 'Last session: checking';
+    else if (le.status === 'error') last = 'Last session: unreadable';
+    else if (!le.episodes) last = 'Last session: clean, no anomalies';
+    else last = 'Last session: ' + plural(le.episodes, 'episode') + (le.highEp ? ', ' + le.highEp + ' high impact' : '');
+  }
+  const viewHref = g.runs.length ? '/run/' + encodeURIComponent(g.runs[0].id) : '/';
+  return '<section class="sec" aria-labelledby="breakTitle">' +
+    '<div class="sec-head"><h2 id="breakTitle">Anomaly breakdown</h2><span class="sec-r">' + esc(headRight) + '</span></div>' +
+    body +
+    '<div class="bk-foot"><span>' + esc(last) + '</span><a class="link" href="' + viewHref + '">View all →</a></div>' +
+    '</section>';
+}
+
+function idHtml(g) {
+  const n = g.runs.length;
+  const source = g.tracked ? (SOURCE_LABEL[g.source] || g.source || 'Manual') : g.source;
+  const meta = !n
+    ? 'No sessions recorded yet'
+    : plural(n, 'session') + ', ' + fmtTotal(totalMs(g)) + ' total, ' + lastPlayedText(g.runs[0].startedAt);
+  return '<div class="wsid">' + tileHtml(g.title, g.key, 'tile-68') +
+    '<div class="wsid-t"><h1 class="wstitle">' + esc(g.title) + '</h1>' +
+    '<div class="srcline"><span class="srcbadge">' + esc(source) + '</span>' + (g.exe ? '<span class="exe">' + esc(g.exe) + '</span>' : '') + '</div>' +
+    '<p class="wsline">' + esc(meta) + '</p></div></div>';
+}
+
+function emptyLibraryHtml() {
+  if (!gamesLoaded || !runsLoaded) return '<p class="muted">Loading your library...</p>';
+  return '<div class="hero"><h1 class="big">No games or sessions yet</h1>' +
+    '<p class="lead">Add a game to auto-record its sessions, or scan this PC for installed Steam, Epic, GOG, EA and Ubisoft games. Recordings you upload or import show up here too.</p>' +
+    '<div class="cta" style="margin-top:20px"><a class="btn primary" href="/games">+ Add game</a><button type="button" class="btn" data-action="scan">Scan installed games</button><a class="link" href="/">Open Sessions →</a></div></div>';
+}
+
+function renderWorkspace() {
+  const g = selGroup();
+  $('wsEmpty').hidden = !!g;
+  $('wsBody').hidden = !g;
+  if (!g) { setHtml($('wsEmpty'), emptyLibraryHtml()); return; }
+  setHtml($('wsId'), idHtml(g));
+  renderActions(g);
+  renderRecStrip(g);
+  const main = !g.runs.length ? emptyHeroHtml(g) + lastSessionHtml(g) : lastSessionHtml(g);
+  setHtml($('colMain'), main + historyHtml(g));
+  setHtml($('colSide'), acrossHtml(g) + breakdownHtml(g));
+  updateElapsed();
+}
+
+function renderAll() {
+  renderRail();
+  if (view === 'library') renderWorkspace();
+  updateElapsed();
+}
+
+async function recordNow(g) {
+  if (recBusy()) return;
+  recStarting = g.id;
+  renderLiveUi();
+  try {
+    const st = await postJson('/api/recording/start', { gameId: g.id });
+    if (st && typeof st === 'object') applyRecStatus(st);
+    toast('Recording started for ' + g.title);
+  } catch (e) {
+    toast('Record now failed: ' + errMsg(e));
+  } finally {
+    recStarting = null;
+    renderLiveUi();
+    await pollRecording();
+  }
+}
+
+async function stopRecording() {
+  if (stopInFlight) return;
+  stopInFlight = true;
+  renderLiveUi();
+  try {
+    const st = await postJson('/api/recording/stop', {});
+    if (st && typeof st === 'object') applyRecStatus(st);
+    toast(st && st.active ? 'Stopping recording...' : 'Recording stopped');
+  } catch (e) {
+    toast('Stop failed: ' + errMsg(e));
+  } finally {
+    stopInFlight = false;
+    await pollRecording();
+  }
+}
+
+function applyRecStatus(st) {
+  const wasActive = recActive();
+  rec = st && typeof st === 'object' ? st : null;
+  recLoaded = true;
+  recErr = false;
+  if (wasActive && !recActive()) {
+    loadGames();
+    loadRuns();
+    setTimeout(loadRuns, 3000);
+  }
+  renderLiveUi();
+}
+
+async function pollRecording() {
+  if (recPollBusy) return;
+  recPollBusy = true;
+  try {
+    applyRecStatus(await api('/api/recording'));
+  } catch (e) {
+    rec = null;
+    recLoaded = true;
+    recErr = true;
+    renderLiveUi();
+  } finally {
+    recPollBusy = false;
+  }
+}
+
+async function toggleAuto(g) {
+  if (!g || !g.tracked || autoPending.has(g.id)) return;
+  const game = g.game;
+  const prev = !!game.enabled, next = !prev;
+  autoPending.add(g.id);
+  game.enabled = next;
+  renderLiveUi();
+  try {
+    const res = await patchJson('/api/games/' + encodeURIComponent(g.id), { enabled: next });
+    if (res && res.game && typeof res.game === 'object') {
+      const idx = games.findIndex(x => x.id === g.id);
+      if (idx >= 0) games[idx] = res.game;
+    }
+    toast((next ? 'Auto-record on for ' : 'Auto-record off for ') + g.title);
+  } catch (e) {
+    game.enabled = prev;
+    toast('Auto-record update failed: ' + errMsg(e));
+  } finally {
+    autoPending.delete(g.id);
+    afterDataChange();
+  }
+}
+
+async function scanGames() {
+  if (scanning) return;
+  scanning = true;
+  document.querySelectorAll('[data-action="scan"]').forEach(b => { b.disabled = true; });
+  try {
+    const res = await postJson('/api/games/scan', {});
+    const scanned = Number(res && res.scanned) || 0;
+    const added = Number(res && res.added) || 0;
+    const updated = Number(res && res.updated) || 0;
+    if (res && Array.isArray(res.games)) {
+      games = res.games;
+      gamesLoaded = true;
+      gamesError = '';
+      afterDataChange();
+    } else {
+      await loadGames();
+    }
+    loadRuns();
+    toast(scanned === 0
+      ? 'No installed Steam, Epic, GOG, EA or Ubisoft games found'
+      : 'Scanned ' + plural(scanned, 'game') + ' from Steam, Epic, GOG, EA and Ubisoft; added ' + added + ' new' + (updated > 0 ? ', updated ' + updated : ''));
+  } catch (e) {
+    toast('Scan failed: ' + errMsg(e));
+  } finally {
+    scanning = false;
+    document.querySelectorAll('[data-action="scan"]').forEach(b => { b.disabled = false; });
+  }
+}
+
+function setSwitch(btn, on, disabled) {
+  btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  btn.disabled = !!disabled;
+}
+function renderSettings() {
+  SETTING_SWITCHES.forEach(def => {
+    const btn = $(def.id);
+    if (def.key === 'autostart') setSwitch(btn, !!(autostartData && autostartData.enabled), !autostartData || settingsPending.has(def.key));
+    else setSwitch(btn, !!(settingsData && settingsData[def.key]), !settingsData || settingsPending.has(def.key));
+  });
+  const dir = settingsData && settingsData.dataDir ? String(settingsData.dataDir) : '';
+  $('dataDir').textContent = dir || (settingsErr ? 'Unavailable' : 'Loading...');
+  $('btnCopyData').disabled = !dir;
+  $('btnOpenData').disabled = !dir || dataOpenPending;
+  $('sessCount').textContent = runsLoaded ? plural(runs.length, 'session') : 'Loading...';
+  const st = $('setStatus');
+  st.hidden = !settingsErr;
+  st.textContent = settingsErr ? 'Could not load some settings: ' + settingsErr : '';
+}
+async function loadSettings() {
+  const seq = ++settingsSeq;
+  renderSettings();
+  const [s, a] = await Promise.allSettled([api('/api/settings'), api('/api/autostart')]);
+  if (seq !== settingsSeq) return;
+  const errs = [];
+  if (s.status === 'fulfilled' && s.value && typeof s.value === 'object') settingsData = s.value;
+  else { settingsData = null; errs.push(s.status === 'rejected' ? errMsg(s.reason) : 'invalid settings response'); }
+  if (a.status === 'fulfilled' && a.value && typeof a.value.enabled === 'boolean') autostartData = a.value;
+  else { autostartData = null; errs.push(a.status === 'rejected' ? errMsg(a.reason) : 'invalid autostart response'); }
+  settingsErr = errs.join('; ');
+  renderSettings();
+}
+async function toggleSetting(def) {
+  const btn = $(def.id);
+  if (btn.disabled || settingsPending.has(def.key)) return;
+  const current = def.key === 'autostart' ? !!(autostartData && autostartData.enabled) : !!(settingsData && settingsData[def.key]);
+  const next = !current;
+  settingsPending.add(def.key);
+  setSwitch(btn, next, true);
+  try {
+    if (def.key === 'autostart') {
+      const res = await putJson('/api/autostart', { enabled: next });
+      if (!res || typeof res.enabled !== 'boolean') throw new Error('invalid response from hub');
+      autostartData = res;
+      toast(res.enabled ? 'Pols Hub will start with Windows' : 'Pols Hub will not start with Windows');
+    } else {
+      const body = {};
+      body[def.key] = next;
+      const res = await putJson('/api/settings', body);
+      if (!res || typeof res[def.key] !== 'boolean') throw new Error('invalid response from hub');
+      settingsData = Object.assign({}, settingsData || {}, res);
+      toast('Settings saved');
+    }
+  } catch (e) {
+    toast('Could not save: ' + errMsg(e));
+  } finally {
+    settingsPending.delete(def.key);
+    renderSettings();
+  }
+}
+async function copyText(text, what) {
+  if (!text) { toast('Nothing to copy yet'); return; }
+  if (!navigator.clipboard) { toast('Copy is not available in this browser'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(what + ' copied');
+  } catch (e) {
+    toast('Copy failed: ' + errMsg(e));
+  }
+}
+async function openDataFolder() {
+  if (dataOpenPending) return;
+  dataOpenPending = true;
+  renderSettings();
+  try {
+    const res = await postJson('/api/settings/open-data', {});
+    if (!res || res.opened !== true) throw new Error('folder was not opened');
+    toast('Opened the data folder');
+  } catch (e) {
+    toast('Could not open folder: ' + errMsg(e));
+  } finally {
+    dataOpenPending = false;
+    renderSettings();
+  }
+}
+
+function applyView() {
+  const settings = location.hash === '#settings';
+  view = settings ? 'settings' : 'library';
+  $('viewLibrary').hidden = settings;
+  $('viewSettings').hidden = !settings;
+  document.querySelectorAll('[data-nav]').forEach(a => {
+    const on = a.dataset.nav === view;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  if (settings) loadSettings();
+  renderRail();
+  if (!settings) renderWorkspace();
+}
+function showLibrary() {
+  if (location.hash) history.pushState(null, '', '/library');
+  applyView();
+}
+function selectGroup(key) {
+  if (!model.byKey.has(key)) return;
+  setSelection(key, true);
+  scheduleAnalyses();
+  showLibrary();
+}
+
+document.addEventListener('click', e => {
+  const rowBtn = e.target.closest('#railGroups [data-key]');
+  if (rowBtn) { selectGroup(rowBtn.dataset.key); return; }
+  const libNav = e.target.closest('a[data-nav="library"]');
+  if (libNav) { e.preventDefault(); showLibrary(); return; }
+  const act = e.target.closest('[data-action]');
+  if (!act) return;
+  const g = act.dataset.id ? model.byKey.get('g:' + act.dataset.id) : null;
+  switch (act.dataset.action) {
+    case 'toggle-auto': toggleAuto(g); break;
+    case 'record-now': if (g && g.tracked) recordNow(g); break;
+    case 'stop': stopRecording(); break;
+    case 'scan': scanGames(); break;
+    case 'history-toggle': historyExpanded = !historyExpanded; renderWorkspace(); break;
+    case 'compare':
+      if (cmpSel.length === 2) location.href = '/compare?a=' + encodeURIComponent(cmpSel[0]) + '&b=' + encodeURIComponent(cmpSel[1]);
+      break;
+    default: break;
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target;
+  if (t.classList && t.classList.contains('cmp')) {
+    const id = t.dataset.run;
+    if (t.checked) {
+      if (!cmpSel.includes(id)) {
+        if (cmpSel.length >= 2) { t.checked = false; toast('Compare takes two sessions. Uncheck one first.'); return; }
+        cmpSel.push(id);
+      }
+    } else {
+      cmpSel = cmpSel.filter(x => x !== id);
+    }
+    renderWorkspace();
+  } else if (t.id === 'gameSwitch' && t.value) {
+    selectGroup(t.value);
+  }
+});
+$('search').addEventListener('input', e => { searchTerm = e.target.value; renderRail(); });
+SETTING_SWITCHES.forEach(def => { $(def.id).addEventListener('click', () => toggleSetting(def)); });
+$('btnCopyHub').addEventListener('click', () => copyText(location.origin + '/', 'Hub address'));
+$('btnOpenHub').addEventListener('click', () => window.open(location.origin + '/', '_blank', 'noopener'));
+$('btnCopyData').addEventListener('click', () => copyText(settingsData && settingsData.dataDir, 'Data folder path'));
+$('btnOpenData').addEventListener('click', openDataFolder);
+window.addEventListener('hashchange', applyView);
+window.addEventListener('popstate', applyView);
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (view === 'library') renderWorkspace(); }, 150);
+});
+
+$('hubUrl').textContent = location.origin + '/';
+applyView();
+loadGames();
+loadRuns();
+pollRecording();
+setInterval(pollRecording, 1500);
+setInterval(updateElapsed, 500);
+setInterval(() => { loadGames(); loadRuns(); }, 30000);
+</script>
+</body>
+</html>
