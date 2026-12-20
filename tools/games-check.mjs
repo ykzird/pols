@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const exe = path.join(root, 'bin', process.platform === 'win32' ? 'pols.exe' : 'pols');
+const exe = process.env.POLS_EXE || path.join(root, 'bin', process.platform === 'win32' ? 'pols.exe' : 'pols');
 if (!fs.existsSync(exe)) {
   console.error(`Built binary not found at ${exe}. Run build.ps1 first.`);
   process.exit(2);

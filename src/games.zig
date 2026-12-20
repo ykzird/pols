@@ -41,6 +41,7 @@ pub const GameList = struct {
 pub const ScanResult = struct {
     scanned: usize = 0,
     added: usize = 0,
+    updated: usize = 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -608,13 +609,27 @@ fn normAlnumAlloc(allocator: std.mem.Allocator, s: []const u8) ![]u8 {
 fn skipDirName(name: []const u8) bool {
     if (name.len == 0) return true;
     if (name[0] == '.') return true;
-    const bad = [_][]const u8{
+    // Model/asset/tool directories can contain thousands of files. Walking them wastes the
+    // entry budget and rarely holds the playable executable (Unreal keeps it in Binaries/).
+    const bad_sub = [_][]const u8{
         "redist",         "directx",      "vcredist",  "dotnet",
         "support",        "installer",    "crashreport", "crashhandler",
         "easyanticheat",  "battleye",     "_commonredist", "prereq",
+        "localization",   "locales",      "streamingassets", "shadercache",
+        "screenshots",    "userdata",
     };
-    for (bad) |b| {
+    for (bad_sub) |b| {
         if (containsIgnoreCase(name, b)) return true;
+    }
+    const bad_exact = [_][]const u8{
+        "art",      "assets",  "audio",    "bundles", "bundles2", "cache",
+        "content",  "data",    "fonts",    "logs",    "media",    "movies",
+        "music",    "paks",    "saved",    "shaders", "sound",    "sounds",
+        "textures", "video",   "videos",   "workshop", "sdk",     "tools",
+        "plugins",  "extension", "language", "languages",
+    };
+    for (bad_exact) |b| {
+        if (std.ascii.eqlIgnoreCase(name, b)) return true;
     }
     return false;
 }
@@ -628,6 +643,7 @@ fn isHardBadExe(name: []const u8) bool {
         "prereq",    "crash",      "bugreport", "werfault",  "setup",
         "install",   "webhelper",  "subprocess", "touchup",  "cleanup",
         "helper",    "easyanticheat", "battleye", "eac_launcher", "eaclauncher",
+        "reportclient", "attestation", "downloader", "cleaner",
     };
     for (bad) |b| {
         if (containsIgnoreCase(stem, b)) return true;
@@ -638,10 +654,17 @@ fn isHardBadExe(name: []const u8) bool {
 /// Launcher-style names are avoided when a better candidate exists, but accepted as a fallback.
 fn isSoftBadExe(name: []const u8) bool {
     const stem = exeStem(name);
-    return containsIgnoreCase(stem, "launcher") or
-        std.ascii.eqlIgnoreCase(stem, "start") or
+    const soft = [_][]const u8{
+        "launcher", "bootstrapper", "updater", "downloader", "installer",
+        "cleaner", "editor", "server", "showroom", "benchmark", "config",
+    };
+    for (soft) |b| {
+        if (containsIgnoreCase(stem, b)) return true;
+    }
+    return std.ascii.eqlIgnoreCase(stem, "start") or
         std.ascii.eqlIgnoreCase(stem, "play") or
-        std.ascii.eqlIgnoreCase(stem, "launch");
+        std.ascii.eqlIgnoreCase(stem, "launch") or
+        std.ascii.eqlIgnoreCase(stem, "repair");
 }
 
 fn matchScore(allocator: std.mem.Allocator, stem: []const u8, game_norm: []const u8) i64 {
@@ -666,73 +689,103 @@ fn matchScore(allocator: std.mem.Allocator, stem: []const u8, game_norm: []const
     return score;
 }
 
+const max_walk_entries: usize = 6000;
+
 const WalkCtx = struct {
     best_name: ?[]const u8 = null,
     best_size: u64 = 0,
+    best_depth: u32 = 4,
     best_score: i64 = std.math.minInt(i64),
-    visited: usize = 0,
 };
 
-fn walkExeDir(
+fn considerExe(
     allocator: std.mem.Allocator,
-    dir_path: []const u8,
-    game_norm: []const u8,
+    raw_name: []const u8,
+    size: u64,
     depth: u32,
+    game_norm: []const u8,
     ctx: *WalkCtx,
 ) void {
-    if (ctx.visited > 4000) return;
-    var dir = std.fs.cwd().openDir(dir_path, .{ .iterate = true }) catch return;
-    defer dir.close();
-    var it = dir.iterate();
-    while (it.next() catch null) |entry| {
-        ctx.visited += 1;
-        if (ctx.visited > 4000) return;
-        if (entry.kind == .sym_link) continue;
+    if (isHardBadExe(raw_name)) return;
+    const name = normalizeExe(allocator, raw_name) catch return;
 
-        const full = std.fs.path.join(allocator, &.{ dir_path, entry.name }) catch return;
-        if (entry.kind == .directory) {
-            if (depth < 3 and !skipDirName(entry.name)) {
-                walkExeDir(allocator, full, game_norm, depth + 1, ctx);
+    // The playable binary is normally much larger than launchers/wrappers/placeholder stubs,
+    // so file size is the primary signal (log2 gives each doubling 100 points). Name
+    // similarity is a small tie-breaker and shallower paths win close calls.
+    var score: i64 = 0;
+    if (size > 0) score += @as(i64, @intCast(63 - @clz(size))) * 100;
+    score += @divTrunc(matchScore(allocator, exeStem(name), game_norm), 10);
+    const d: i64 = @intCast(@min(depth, 3));
+    score += (3 - d) * 20;
+    if (isSoftBadExe(name)) score -= 1_000_000;
+
+    const better = if (ctx.best_name == null)
+        true
+    else if (score != ctx.best_score)
+        score > ctx.best_score
+    else if (size != ctx.best_size)
+        size > ctx.best_size
+    else if (depth != ctx.best_depth)
+        depth < ctx.best_depth
+    else
+        std.mem.lessThan(u8, name, ctx.best_name.?);
+
+    if (better) {
+        ctx.best_name = name;
+        ctx.best_size = size;
+        ctx.best_depth = depth;
+        ctx.best_score = score;
+    }
+}
+
+fn findBestExeLimited(
+    allocator: std.mem.Allocator,
+    dir_path: []const u8,
+    game_name: []const u8,
+    max_entries: usize,
+) ?[]const u8 {
+    const game_norm = normAlnumAlloc(allocator, game_name) catch "";
+    var ctx = WalkCtx{};
+    const DirItem = struct { path: []const u8, depth: u32 };
+    var queue = std.ArrayList(DirItem).init(allocator);
+    queue.append(.{ .path = dir_path, .depth = 0 }) catch return null;
+
+    var visited: usize = 0;
+    var qi: usize = 0;
+    while (qi < queue.items.len and visited < max_entries) : (qi += 1) {
+        const item = queue.items[qi];
+        var dir = std.fs.cwd().openDir(item.path, .{ .iterate = true }) catch continue;
+        defer dir.close();
+        var it = dir.iterate();
+        while (it.next() catch null) |entry| {
+            if (visited >= max_entries) break;
+            visited += 1;
+            if (entry.kind == .sym_link) continue;
+
+            const full = std.fs.path.join(allocator, &.{ item.path, entry.name }) catch break;
+            if (entry.kind == .directory) {
+                if (item.depth < 3 and !skipDirName(entry.name)) {
+                    queue.append(.{ .path = full, .depth = item.depth + 1 }) catch {};
+                }
+                continue;
             }
-            continue;
-        }
-        if (entry.kind != .file and entry.kind != .unknown) continue;
-        if (!endsWithIgnoreCase(entry.name, ".exe")) continue;
-        if (isHardBadExe(entry.name)) continue;
+            if (entry.kind != .file and entry.kind != .unknown) continue;
+            if (!endsWithIgnoreCase(entry.name, ".exe")) continue;
 
-        const name = normalizeExe(allocator, entry.name) catch continue;
-        var size: u64 = 0;
-        if (std.fs.cwd().statFile(full)) |st| {
-            size = st.size;
-        } else |_| {}
-
-        var score = matchScore(allocator, exeStem(name), game_norm);
-        if (isSoftBadExe(name)) score -= 100000;
-
-        const better = if (ctx.best_name == null)
-            true
-        else if (score != ctx.best_score)
-            score > ctx.best_score
-        else if (size != ctx.best_size)
-            size > ctx.best_size
-        else
-            std.mem.lessThan(u8, name, ctx.best_name.?);
-
-        if (better) {
-            ctx.best_name = name;
-            ctx.best_size = size;
-            ctx.best_score = score;
+            var size: u64 = 0;
+            if (std.fs.cwd().statFile(full)) |st| {
+                size = st.size;
+            } else |_| {}
+            considerExe(allocator, entry.name, size, item.depth, game_norm, &ctx);
         }
     }
+    return ctx.best_name;
 }
 
 /// Find a plausible game executable under `dir_path` (bounded depth <= 3).
 /// Returned basename is allocated with `allocator`.
 fn findBestExe(allocator: std.mem.Allocator, dir_path: []const u8, game_name: []const u8) ?[]const u8 {
-    const game_norm = normAlnumAlloc(allocator, game_name) catch "";
-    var ctx = WalkCtx{};
-    walkExeDir(allocator, dir_path, game_norm, 0, &ctx);
-    return ctx.best_name;
+    return findBestExeLimited(allocator, dir_path, game_name, max_walk_entries);
 }
 
 // ---------------------------------------------------------------------------
@@ -790,10 +843,42 @@ fn scanSteamLibrary(
             }
         }
 
-        result.scanned += 1;
-        if (try addGameInternal(allocator, list, name, exe_name, "steam", id_base)) {
-            result.added += 1;
+        try scanRecord(allocator, list, name, exe_name, "steam", id_base, result);
+    }
+}
+
+/// Add a discovered game, or update the exe of an existing scanned entry with the same id
+/// (so re-scanning after heuristic improvements fixes earlier launcher/wrapper picks in place).
+fn scanRecord(
+    allocator: std.mem.Allocator,
+    list: *GameList,
+    label: []const u8,
+    exe_name: []const u8,
+    source: []const u8,
+    id_base: ?[]const u8,
+    result: *ScanResult,
+) Error!void {
+    if (id_base) |ib| {
+        if (findGame(list, ib)) |g| {
+            if (std.mem.eql(u8, g.source, source)) {
+                const new_exe = try normalizeExe(allocator, exe_name);
+                if (std.ascii.eqlIgnoreCase(g.exe, new_exe)) {
+                    allocator.free(new_exe);
+                } else if (findByExe(list, new_exe) == null) {
+                    allocator.free(g.exe);
+                    g.exe = new_exe;
+                    result.updated += 1;
+                } else {
+                    allocator.free(new_exe);
+                }
+                result.scanned += 1;
+                return;
+            }
         }
+    }
+    result.scanned += 1;
+    if (try addGameInternal(allocator, list, label, exe_name, source, id_base)) {
+        result.added += 1;
     }
 }
 
@@ -922,10 +1007,7 @@ fn scanEpicManifestDir(
             }
         }
 
-        result.scanned += 1;
-        if (try addGameInternal(allocator, list, display_name, exe, "epic", id_base)) {
-            result.added += 1;
-        }
+        try scanRecord(allocator, list, display_name, exe, "epic", id_base, result);
     }
 }
 
@@ -987,6 +1069,7 @@ pub fn scanInstalled(allocator: std.mem.Allocator, list: *GameList) Error!ScanRe
     const sr = try scanSteamRoots(allocator, list, steam_roots);
     total.scanned += sr.scanned;
     total.added += sr.added;
+    total.updated += sr.updated;
 
     const epic_dirs = collectEpicManifestDirs(temp) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -995,6 +1078,7 @@ pub fn scanInstalled(allocator: std.mem.Allocator, list: *GameList) Error!ScanRe
     const er = try scanEpicManifestDirs(allocator, list, epic_dirs);
     total.scanned += er.scanned;
     total.added += er.added;
+    total.updated += er.updated;
 
     return total;
 }
@@ -1353,6 +1437,56 @@ test "Steam scan from fake root and libraries" {
     try testing.expectEqual(@as(usize, 1), res3.added);
     try testing.expectEqual(@as(usize, 2), list2.games.items.len);
     try testing.expectEqualStrings("Manual Space", findGame(&list2, "spacegame").?.label);
+
+    // Re-scan fixes an existing scanned entry whose exe came from an older heuristic.
+    var list3 = GameList.init(testing.allocator);
+    defer list3.deinit();
+    try testing.expect(try addGame(testing.allocator, &list3, "Space Game", "OldLauncher.exe", "manual"));
+    testing.allocator.free(list3.games.items[0].id);
+    list3.games.items[0].id = try testing.allocator.dupe(u8, "steam-12345");
+    testing.allocator.free(list3.games.items[0].source);
+    list3.games.items[0].source = try testing.allocator.dupe(u8, "steam");
+    const res4 = try scanSteamRoots(testing.allocator, &list3, &roots);
+    try testing.expectEqual(@as(usize, 2), res4.scanned);
+    try testing.expectEqual(@as(usize, 1), res4.added);
+    try testing.expectEqual(@as(usize, 1), res4.updated);
+    try testing.expectEqual(@as(usize, 2), list3.games.items.len);
+    try testing.expectEqualStrings("SpaceGame.exe", findGame(&list3, "steam-12345").?.exe);
+}
+
+test "exe selection prefers large game binary and scans root files before asset dirs" {
+    var td = try TestDir.init(testing.allocator, "exe-choice");
+    defer td.deinit();
+    const ta = td.alloc();
+
+    // Assetto Corsa-style: label-matching launcher is smaller than the real acs.exe.
+    const assetto = try std.fs.path.join(ta, &.{ td.path, "assettocorsa" });
+    try writeExeRel(ta, assetto, "AssettoCorsa.exe", 1000);
+    try writeExeRel(ta, assetto, "acs.exe", 8000);
+    try writeExeRel(ta, assetto, "Launcher.exe", 12000);
+    try testing.expectEqualStrings("acs.exe", findBestExe(ta, assetto, "Assetto Corsa").?);
+
+    // Stalker 2-style: tiny root stub plus huge Unreal shipping exe three levels down.
+    const stalker = try std.fs.path.join(ta, &.{ td.path, "Stalker" });
+    try writeExeRel(ta, stalker, "Stalker2.exe", 1000);
+    try writeExeRel(ta, stalker, "Stalker2\\Binaries\\Win64\\Stalker2-Win64-Shipping.exe", 9000);
+    try writeExeRel(ta, stalker, "Engine\\Binaries\\Win64\\CrashReportClient.exe", 29000);
+    try testing.expectEqualStrings("Stalker2-Win64-Shipping.exe", findBestExe(ta, stalker, "S.T.A.L.K.E.R. 2 Heart of Chornobyl").?);
+
+    // Path of Exile 2-style: large main executable plus tiny placeholder/wrapper.
+    const poe = try std.fs.path.join(ta, &.{ td.path, "Path of Exile 2" });
+    try writeExeRel(ta, poe, "PathOfExile_x64Steam.exe", 500);
+    try writeExeRel(ta, poe, "PathOfExileSteam.exe", 9000);
+    try testing.expectEqualStrings("PathOfExileSteam.exe", findBestExe(ta, poe, "Path of Exile 2").?);
+
+    // Root files must be seen even when an earlier sibling directory has more entries than budget.
+    const root = try std.fs.path.join(ta, &.{ td.path, "HugeAssetsRoot" });
+    for (0..24) |i| {
+        const rel = try std.fmt.allocPrint(ta, "Bundles2\\asset_{d}.bin", .{i});
+        try writeFileRel(ta, root, rel, "x");
+    }
+    try writeExeRel(ta, root, "ActualGame.exe", 2000);
+    try testing.expectEqualStrings("ActualGame.exe", findBestExeLimited(ta, root, "Huge Assets Root", 8).?);
 }
 
 test "Epic scan from fake manifests with heuristic fallback" {

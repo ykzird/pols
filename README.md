@@ -169,7 +169,7 @@ Reads an existing Pols recording and writes a sanitized `.pols` copy (the input 
 - `POST /api/games` add a game (`{"label":"...","exe":"Game.exe"}`; label optional, `exe` may be a full path; returns `{"game":Game,"added":true|false}`)
 - `PATCH /api/games/<id>` enable/disable a tracked game (`{"enabled":false}`; returns `{"game":Game}`)
 - `DELETE /api/games/<id>` remove a tracked game (returns `{"deleted":"<id>"}`)
-- `POST /api/games/scan` best-effort Steam/Epic discovery (`{}`; returns `{"scanned":N,"added":M,"games":[...]}`)
+- `POST /api/games/scan` best-effort Steam/Epic discovery (`{}`; returns `{"scanned":N,"added":M,"updated":U,"games":[...]}`; re-scan updates an existing scanned entry if exe selection improved)
 - `GET /api/recording` live recording status JSON (`active`, `state` = `idle|recording|stopping`, `gameId`, `label`, `exe`, `pid`, `startedAt`, `lastError`, `lastExitCode`, `lastFinishedAt`)
 - `POST /api/recording/stop` gracefully stop the active recording (`{}`; idle is a 200 no-op; returns status JSON)
 - Hub data lives in `bin\data\runs\*.pols` by default (`-data` flag to change); legacy `*.npf` runs are listed alongside them.

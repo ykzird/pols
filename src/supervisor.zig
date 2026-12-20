@@ -579,7 +579,7 @@ pub fn scanGamesJson(self: *Supervisor, allocator: std.mem.Allocator) ![]u8 {
     defer self.mutex.unlock();
 
     const res = games.scanInstalled(self.internal_alloc, &self.game_list) catch |e| return mapGamesError(e);
-    if (res.added > 0) {
+    if (res.added > 0 or res.updated > 0) {
         try saveLocked(self);
         seedNewPrevLocked(self);
     }
@@ -587,7 +587,7 @@ pub fn scanGamesJson(self: *Supervisor, allocator: std.mem.Allocator) ![]u8 {
     var out = std.ArrayList(u8).init(allocator);
     errdefer out.deinit();
     const w = out.writer();
-    try w.print("{{\"scanned\":{d},\"added\":{d},\"games\":[", .{ res.scanned, res.added });
+    try w.print("{{\"scanned\":{d},\"added\":{d},\"updated\":{d},\"games\":[", .{ res.scanned, res.added, res.updated });
     for (self.game_list.games.items, 0..) |g, idx| {
         if (idx > 0) try w.writeByte(',');
         try writeGameJson(w, g);
