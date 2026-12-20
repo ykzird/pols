@@ -1,5 +1,5 @@
 // System tray icon for `pols serve`: a hidden window with its own message loop on a background
-// thread, a Shell_NotifyIconW icon (stock IDI_APPLICATION), a right-click menu and balloon
+// thread, a Shell_NotifyIconW icon (the executable's embedded app icon, with stock fallback), a right-click menu and balloon
 // notifications on recording transitions. See docs/AUTO_TRACKED_GAMES.md ("Tray icon and notifications").
 //
 // Wiring: the hub calls `start` unless `--no-tray` or `POLS_NO_TRAY=1` is set. `start` returns null
@@ -41,6 +41,7 @@ const item_open = std.unicode.utf8ToUtf16LeStringLiteral("Open Pols Hub");
 const item_stop = std.unicode.utf8ToUtf16LeStringLiteral("Stop recording");
 const item_quit = std.unicode.utf8ToUtf16LeStringLiteral("Quit");
 const idi_application: ?*const anyopaque = @ptrFromInt(32512);
+const app_icon_resource: ?*const anyopaque = @ptrFromInt(1);
 
 const WM_NULL: u32 = 0x0000;
 const WM_DESTROY: u32 = 0x0002;
@@ -340,7 +341,7 @@ fn addIcon(self: *Tray) void {
     var nid = baseNid(self);
     nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
     nid.uCallbackMessage = WM_TRAY;
-    nid.hIcon = LoadIconW(null, idi_application);
+    nid.hIcon = LoadIconW(GetModuleHandleW(null), app_icon_resource) orelse LoadIconW(null, idi_application);
     nid.szTip = self.tip;
     self.icon_added = Shell_NotifyIconW(NIM_ADD, &nid) != 0;
 }

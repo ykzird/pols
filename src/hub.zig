@@ -13,6 +13,9 @@ const index_html: []const u8 = @embedFile("index.html");
 const compare_html: []const u8 = @embedFile("compare.html");
 const games_html: []const u8 = @embedFile("games.html");
 const library_html: []const u8 = @embedFile("library.html");
+const favicon_ico: []const u8 = @embedFile("pulse-app-icon.ico");
+const app_icon_png: []const u8 = @embedFile("pulse-app-icon-256.png");
+const wordmark_png: []const u8 = @embedFile("pols-wordmark-640.png");
 
 // Per-connection socket I/O timeout (matches the old Go hub's 10 s header timeout).
 // Detached handler threads otherwise block forever on idle/slow clients.
@@ -623,6 +626,35 @@ fn dispatch(alloc: std.mem.Allocator, hub: *const Hub, req: *HttpConn, peer_loop
             .content_type = "text/html; charset=utf-8",
             .body = compare_html,
             .cache_control = "no-store",
+        };
+    }
+
+    // Embedded brand assets shared by the hub UI pages.
+    if (std.mem.eql(u8, path, "/favicon.ico")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/x-icon",
+            .body = favicon_ico,
+            .cache_control = "public, max-age=86400",
+        };
+    }
+    if (std.mem.eql(u8, path, "/icon.png")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/png",
+            .body = app_icon_png,
+            .cache_control = "public, max-age=86400",
+        };
+    }
+    if (std.mem.eql(u8, path, "/wordmark.png")) {
+        if (method != .GET) return jsonError(alloc, .method_not_allowed, "method not allowed");
+        return .{
+            .status = .ok,
+            .content_type = "image/png",
+            .body = wordmark_png,
+            .cache_control = "public, max-age=86400",
         };
     }
 
