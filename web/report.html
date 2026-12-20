@@ -612,15 +612,15 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     // Activity gates use max(activeFloor, activeFrac * run p90) so they adapt to
     // different GPUs, power limits and games instead of fixed absolute cutoffs.
     const SIGNALS = [
-      { key: 'gpu_usage',   kind: 'drop',  type: 'gpu_usage_drop', activeFloor: 20,  activeFrac: 0.50, absMin: 25,  rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75 },
-      { key: 'gpu_power',   kind: 'drop',  type: 'gpu_power_drop', activeFloor: 60,  activeFrac: 0.45, absMin: 45,  rel: 0.22, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70 },
-      { key: 'gpu_sclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 400, activeFrac: 0.60, absMin: 500, rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70 },
-      { key: 'gpu_mclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 800, activeFrac: 0.60, absMin: 80,  rel: 0.05, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75 },
-      { key: 'gpu_voltage', kind: 'drop',  type: 'gpu_voltage_drop', activeFloor: 900, activeFrac: 0.70, absMin: 120, rel: 0.10, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, supportOnly: true },
+      { key: 'gpu_usage',   kind: 'drop',  type: 'gpu_usage_drop', activeFloor: 20,  activeFrac: 0.50, absMin: 25,  rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, requireGpuActive: true, regimeCheck: true },
+      { key: 'gpu_power',   kind: 'drop',  type: 'gpu_power_drop', activeFloor: 60,  activeFrac: 0.45, absMin: 45,  rel: 0.22, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, requireGpuActive: true, regimeCheck: true },
+      { key: 'gpu_sclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 400, activeFrac: 0.60, absMin: 500, rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, requireGpuActive: true, regimeCheck: true },
+      { key: 'gpu_mclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 800, activeFrac: 0.60, absMin: 80,  rel: 0.05, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, requireGpuActive: true, regimeCheck: true },
+      { key: 'gpu_voltage', kind: 'drop',  type: 'gpu_voltage_drop', activeFloor: 900, activeFrac: 0.70, absMin: 120, rel: 0.10, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, supportOnly: true, requireGpuActive: true, regimeCheck: true },
       // FPS noise is handled by the short moving average above; keep the MAD cap below the
       // relative drop threshold so jittery baselines cannot mask a sustained ~45% FPS drop.
-      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.33, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70 },
-      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true },
+      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.33, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, regimeCheck: true },
+      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true, regimeCheck: true },
       { key: 'frametime',   kind: 'spike', type: 'stutter', activeFloor: 3,   activeFrac: 0.50, absMin: 8,   rel: 0.80, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'micro_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 20,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'heavy_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 10,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
@@ -629,9 +629,9 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       { key: 'cpu_freq',    kind: 'drop',  type: 'cpu_throttle', activeFloor: 0, activeFrac: 0.50, absMin: 0, rel: 0.25, minDurMs: dt * 1.5, recoverFrac: 0.75, requireCpuActive: true },
       { key: 'cpu_power',   kind: 'drop',  type: 'cpu_throttle', activeFloor: 20, activeFrac: 0.35, absMin: 15, rel: 0.25, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75, requireCpuActive: true },
       { key: 'gpu_fan',     kind: 'drop',  type: 'fan_anomaly', activeFloor: 250, activeFrac: 0.25, absMin: 200, rel: 0.50, minDurMs: Math.max(500, dt * 1.5), recoverFrac: 0.70, requireGpuActive: true, requireWarm: true },
-      { key: 'gpu_hotspot', kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 10, rel: 0.12, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true },
-      { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true },
-      { key: 'hotspot_delta', kind: 'spike', type: 'cooling_anomaly', activeFloor: 5, activeFrac: 0, absMin: 8, rel: 0.25, minDurMs: Math.max(0, dt * 0.8), requireGpuActive: true }
+      { key: 'gpu_hotspot', kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 10, rel: 0.12, minDurMs: Math.max(500, dt), requireGpuActive: true },
+      { key: 'gpu_temp',    kind: 'spike', type: 'thermal_spike', activeFloor: 40, activeFrac: 0.40, absMin: 8,  rel: 0.10, minDurMs: Math.max(500, dt), requireGpuActive: true },
+      { key: 'hotspot_delta', kind: 'spike', type: 'cooling_anomaly', activeFloor: 5, activeFrac: 0, absMin: 8, rel: 0.25, minDurMs: Math.max(500, dt), requireGpuActive: true }
     ];
     function colMeta(key) {
       if (virtMeta.has(key)) return virtMeta.get(key);
@@ -655,6 +655,25 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       const cScale = getScale('cpu_usage');
       const cActive = Math.max(15, 0.35 * (cScale ? cScale.p90 : 0));
       return medianRange(S[cpuUsageIdx], preS, s - 1) >= cActive && medianRange(S[cpuUsageIdx], e + 1, postE) >= cActive;
+    }
+    // Reject persistent regime shifts (scene/loading state transitions) where the pre and post
+    // bracket medians differ by more than ~1.5x; genuine transient dips recover on both sides.
+    function regimeShifted(sig, pre, post, preS, s, e, postE) {
+      const shifted = (p, q) => {
+        if (!isFinite(p) || !isFinite(q)) return false;
+        const lo = Math.min(p, q), hi = Math.max(p, q);
+        if (!(lo > 0)) return false;
+        return hi > lo * 1.5;
+      };
+      if (shifted(pre, post)) return true;
+      if (sig.key !== 'fps' && hasKey('fps')) {
+        const fa = getArr('fps');
+        if (fa) {
+          const fp = medianRange(fa, preS, s - 1), fq = medianRange(fa, e + 1, postE);
+          if (shifted(fp, fq)) return true;
+        }
+      }
+      return false;
     }
     // Fan drops under light load are normal zero-RPM behaviour; only call it an anomaly
     // when the GPU is actually warm (or no temperature columns are present).
@@ -755,6 +774,7 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         if (sig.requireGpuActive && !gpuActive(preS, s, e, postE)) continue;
         if (sig.requireCpuActive && !cpuActive(preS, s, e, postE)) continue;
         if (sig.requireWarm && !gpuWarm(preS, s, e, postE)) continue;
+        if (sig.regimeCheck && regimeShifted(sig, pre, post, preS, s, e, postE)) continue;
         const meta = colMeta(sig.key);
         res.push({
           key: sig.key, kind: sig.kind, s, e, start: T[s], end: T[e] + dt,
@@ -821,6 +841,44 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
     const STUTTER_KEYS = new Set(['frametime', 'micro_stutter', 'heavy_stutter']);
     const THERMAL_KEYS = new Set(['gpu_hotspot', 'gpu_temp', 'hotspot_delta']);
     const GPU_PERF_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk', 'gpu_voltage']);
+    const GPU_PRIMARY_DROP_KEYS = new Set(['gpu_usage', 'gpu_power', 'gpu_sclk', 'gpu_mclk']);
+    // Mild single-metric noise suppression: a lone marginal GPU power/usage/clock drop is
+    // ignored when other primary GPU columns and fps are available and stable (no corroboration).
+    function marginalSingleGpuDrop(m) {
+      if (!m || m.signal.kind !== 'drop' || !GPU_PRIMARY_DROP_KEYS.has(m.key)) return false;
+      if (!(m.relDrop < 0.45)) return false;
+      const otherKeys = [];
+      for (const k of GPU_PRIMARY_DROP_KEYS) if (k !== m.key && hasKey(k)) otherKeys.push(k);
+      if (!otherKeys.length || !hasKey('fps')) return false;
+      const s = m.s, e = m.e;
+      const sid = sessionOf[s];
+      const spanN = Math.max(1, Math.round(BRACKET_MS / dt));
+      const preS = Math.max(sessStart[sid], s - spanN), postE = Math.min(sessEnd[sid], e + spanN);
+      let sawOther = false;
+      for (const k of otherKeys) {
+        const a = getArr(k); if (!a) continue;
+        const pre = medianRange(a, preS, s - 1), post = medianRange(a, e + 1, postE), mid = medianRange(a, s, e);
+        if (!isFinite(pre) || !isFinite(post) || !isFinite(mid)) continue;
+        sawOther = true;
+        const ref = Math.min(pre, post);
+        if (!(ref > 0)) continue;
+        if (mid < 0.85 * ref) return false; // another primary GPU metric corroborates a drop
+      }
+      if (!sawOther) return false;
+      const fa = getArr('fps');
+      if (!fa || !getScale('fps')) return false;
+      const fpre = medianRange(fa, preS, s - 1), fpost = medianRange(fa, e + 1, postE);
+      if (isFinite(fpre) && isFinite(fpost) && Math.max(fpre, fpost) > Math.min(fpre, fpost) * 1.5) return false;
+      const fref = isFinite(fpre) && isFinite(fpost) ? Math.min(fpre, fpost) : isFinite(fpre) ? fpre : isFinite(fpost) ? fpost : NaN;
+      if (isFinite(fref) && fref > 0) {
+        const fmid = medianRange(fa, s, e);
+        if (isFinite(fmid) && fmid < 0.85 * fref) return false;
+        let fmin = Infinity;
+        for (let j = s; j <= e; j++) { const v = fa[j]; if (v === v && isFinite(v) && v < fmin) fmin = v; }
+        if (isFinite(fmin) && fmin < 0.75 * fref) return false; // transient fps drop corroborates
+      }
+      return true;
+    }
     const SEV_COLOR = { high: '#ff5c4d', med: '#ffd166', low: '#5ec8ff' };
     let eid = 0;
     for (const c of clusters) {
@@ -833,17 +891,19 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       if (metas.every(m => m.signal.supportOnly)) continue; // voltage/1%-low-only glitches are not events on their own
       metas = metas.filter(m => !m.signal.supportOnly || metas.length >= 2);
       metas.sort((a, b) => KEY_ORDER.indexOf(a.key) - KEY_ORDER.indexOf(b.key));
+      const primaryMetas = metas.filter(m => !m.signal.supportOnly);
       const hasCpu = metas.some(m => CPU_KEYS.has(m.key));
       const hasStutter = metas.some(m => STUTTER_KEYS.has(m.key));
       const hasPerf = metas.some(m => !CPU_KEYS.has(m.key) && !STUTTER_KEYS.has(m.key) && !m.signal.supportOnly);
       const hasCooling = metas.some(m => m.key === 'hotspot_delta');
       let type;
-      if (metas.length >= 2) {
+      if (primaryMetas.length >= 2) {
         if (hasCpu && !hasPerf && !hasStutter) type = metas.some(m => m.key === 'cpu_freq' || m.key === 'cpu_power') ? 'cpu_throttle' : 'cpu_thermal';
         else if (hasStutter && !hasPerf) type = 'stutter';
         else if (hasCooling && metas.every(m => THERMAL_KEYS.has(m.key))) type = 'cooling_anomaly';
         else type = 'perf_dip';
-      } else type = metas[0].type;
+      } else type = (primaryMetas[0] || metas[0]).type;
+      if (primaryMetas.length === 1 && marginalSingleGpuDrop(primaryMetas[0])) continue;
       let start = c.start, end = c.end;
       for (const h of metas) { start = Math.min(start, h.start); end = Math.max(end, h.end); }
       const maxRel = Math.max.apply(null, metas.map(m => m.relDrop));
@@ -890,14 +950,14 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         const n = a.length;
         return (n & 1) ? a[n >> 1] : (a[(n >> 1) - 1] + a[n >> 1]) / 2;
       }
-      function olsFit(xs, ys, keep) {
+      function olsFit(xs, ys, keep, minN) {
         let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
         for (let i = 0; i < xs.length; i++) {
           if (keep && !keep[i]) continue;
           const x = xs[i], y = ys[i];
           n++; sx += x; sy += y; sxx += x * x; sxy += x * y;
         }
-        if (n < 8) return null;
+        if (n < (minN || 8)) return null;
         const den = n * sxx - sx * sx;
         if (!(Math.abs(den) > 1e-12)) return null;
         const b = (n * sxy - sx * sy) / den;
@@ -948,8 +1008,8 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         const fitStart = fit.a, fitEnd = fit.a + fit.b * xs[n - 1];
         const delta = fitEnd - fitStart;
         if (!(delta > 0)) return null;
-        const ky = [];
-        for (let i = 0; i < n; i++) if (!finalKeep || finalKeep[i]) ky.push(ys[i]);
+        const kx = [], ky = [];
+        for (let i = 0; i < n; i++) if (!finalKeep || finalKeep[i]) { kx.push(xs[i]); ky.push(ys[i]); }
         const m = ky.length;
         if (m < 8) return null;
         const c1 = m >> 2, c2 = m >> 1, c3 = (3 * m) >> 2;
@@ -960,6 +1020,15 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         const margin = 0.05 * qSpan;
         if (q1 - q0 < margin || q2 - q1 < margin || q3 - q2 < margin) return null;
         if (qSpan < 0.5 * delta) return null;
+        // Tail persistence: reject load-in staircases that plateau (or start unloading) in the
+        // last quarter of the window; a genuine slow growth trend must still be rising there.
+        const tailN = Math.min(m, Math.max(4, Math.round(m * 0.25)));
+        const tx = kx.slice(m - tailN), ty = ky.slice(m - tailN);
+        const tailFit = olsFit(tx, ty, null, 3);
+        if (!tailFit || !(tailFit.b > 0)) return null;
+        const tailSpan = tx[tx.length - 1] - tx[0];
+        const tailDelta = tailFit.b * tailSpan;
+        if (!(tailDelta >= 0.10 * delta)) return null;
         return { fitStart, fitEnd, delta, r2: fit.r2, spanMs };
       }
       for (const cfg of candidates) {

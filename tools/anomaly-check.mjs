@@ -490,6 +490,89 @@ test('normal gameplay patterns (noisy load, pauses, ramps, fan curves, low power
   }
 });
 
+test('low-power capped-FPS state with usage jitter does not emit GPU perf drops', () => {
+  const low = (t) => t >= 20000;
+  const usageDrop = (t) => low(t) && t >= 30000 && (t % 10000) < 1000;
+  const { T, S, cols, run } = makeSeries(1600, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => low(t) ? (usageDrop(t) ? 5 : 80) : 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => low(t) ? 90 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => low(t) ? 650 : 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => low(t) ? 850 : 1130],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => low(t) ? 63 : 150]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'low-power capped-FPS state produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('VRAM staircase load-in with long plateau and unload is not slow_drift', () => {
+  const vram = (i, t) => {
+    if (t < 220000) return 8000 + Math.floor(t / 20000) * 135;
+    if (t < 1100000) return 8000 + Math.floor(219999 / 20000) * 135;
+    if (t < 1110000) return 8000 + Math.floor(219999 / 20000) * 135 - 130 * (t - 1100000) / 1000;
+    return 8200;
+  };
+  const { T, S, cols, run } = makeSeries(1200, 1000, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2300],
+    ['gpu_vram', 'GPU VRAM', 'MB', 0, vram],
+    ['ram_pct', 'RAM usage', '%', 1, 55]
+  ]);
+  const res = detect(T, S, cols, run);
+  const slow = res.events.filter(e => e.type === 'slow_drift');
+  assert(slow.length === 0, 'expected 0 slow_drift on staircase+plateau, got ' + slow.length);
+});
+
+test('mid-transition GPU downclock frame across FPS state change is rejected', () => {
+  const hot = (t) => t >= 10000 && t < 10050;
+  const { T, S, cols, run } = makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, (i, t) => hot(t) ? 15 : 92],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => hot(t) ? 80 : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, (i, t) => hot(t) ? 600 : 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => hot(t) ? 850 : 1120],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => t < 10000 ? 108 : 240]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'transition frame produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('voltage support does not create perf_dip and lone marginal GPU drops are suppressed', () => {
+  const mk = (powerVal, voltageVal) => makeSeries(400, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, (i, t) => t >= 10000 && t < 10500 ? powerVal : 240],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2300],
+    ['gpu_voltage', 'GPU voltage', 'mV', 0, (i, t) => t >= 10000 && t < 10500 ? voltageVal : 1150],
+    ['fps', 'FPS', 'FPS', 1, 200]
+  ]);
+  const strong = mk(100, 850);
+  const resStrong = detect(strong.T, strong.S, strong.cols, strong.run);
+  const ev = resStrong.events.find(e => e.start >= 9500 && e.start <= 10500);
+  assert(ev, 'expected strong power drop event');
+  assert(ev.type === 'gpu_power_drop', 'expected gpu_power_drop, got ' + ev.type);
+  assert(ev.metrics.some(m => m.key === 'gpu_voltage'), 'expected gpu_voltage support metric');
+  assert(!resStrong.events.some(e => e.type === 'perf_dip'), 'single primary + voltage must not be perf_dip');
+
+  const weak = mk(180, 850);
+  const resWeak = detect(weak.T, weak.S, weak.cols, weak.run);
+  assert(resWeak.events.length === 0, 'expected marginal lone GPU drop suppressed, got ' +
+    resWeak.events.length + ' event(s): ' + resWeak.events.map(e => e.type + '@' + e.start).join(','));
+});
+
+test('single 4 Hz thermal outlier frame is not a thermal_spike', () => {
+  const { T, S, cols, run } = makeSeries(200, 250, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 80],
+    ['gpu_power', 'GPU power', 'W', 0, 200],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2000],
+    ['gpu_temp', 'GPU temp', '°C', 1, (i) => i === 20 ? 70 : 60],
+    ['gpu_hotspot', 'GPU hotspot', '°C', 1, (i) => i === 20 ? 72 : 64]
+  ]);
+  const res = detect(T, S, cols, run);
+  assert(res.events.length === 0, 'single 4 Hz thermal frame produced ' + res.events.length +
+    ' event(s): ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
 test('timestamp jitter and short NaN holes are handled deterministically', () => {
   const drop = (t) => t >= 9000 && t < 10500;
   const base = makeSeries(400, 50, [
