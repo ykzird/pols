@@ -78,7 +78,10 @@ fn truncateUtf8(s: []const u8, max: usize) []const u8 {
 fn isValidSource(source: []const u8) bool {
     return std.mem.eql(u8, source, "manual") or
         std.mem.eql(u8, source, "steam") or
-        std.mem.eql(u8, source, "epic");
+        std.mem.eql(u8, source, "epic") or
+        std.mem.eql(u8, source, "gog") or
+        std.mem.eql(u8, source, "ea") or
+        std.mem.eql(u8, source, "ubisoft");
 }
 
 fn isValidStoredId(id: []const u8) bool {
@@ -1052,6 +1055,302 @@ fn collectEpicManifestDirs(temp: std.mem.Allocator) Error![]const []const u8 {
 }
 
 // ---------------------------------------------------------------------------
+// Registry discovery (GOG / EA / Ubisoft Connect)
+// ---------------------------------------------------------------------------
+
+const windows = std.os.windows;
+const advapi32 = windows.advapi32;
+
+// KEY_READ = STANDARD_RIGHTS_READ | KEY_QUERY_VALUE | KEY_ENUMERATE_SUBKEYS | KEY_NOTIFY.
+const reg_key_read: windows.REGSAM = 0x0002_0019;
+// KEY_SET_VALUE | KEY_CREATE_SUB_KEY | STANDARD_RIGHTS_WRITE (test helpers only).
+const reg_key_write: windows.REGSAM = 0x0002_0006;
+const reg_type_sz: windows.DWORD = 1;
+const reg_type_expand_sz: windows.DWORD = 2;
+const reg_type_dword: windows.DWORD = 4;
+const reg_error_no_more_items: windows.LSTATUS = 259;
+const max_reg_sub_keys: usize = 512;
+const max_reg_value_bytes: usize = 64 * 1024;
+
+// Registry helpers not present in std.os.windows.advapi32 (Zig 0.14.1).
+extern "advapi32" fn RegEnumKeyExW(
+    hKey: windows.HKEY,
+    dwIndex: windows.DWORD,
+    lpName: [*]u16,
+    lpcchName: *windows.DWORD,
+    lpReserved: ?*windows.DWORD,
+    lpClass: ?[*]u16,
+    lpcchClass: ?*windows.DWORD,
+    lpftLastWriteTime: ?*windows.FILETIME,
+) callconv(.winapi) windows.LSTATUS;
+
+extern "advapi32" fn RegCreateKeyExW(
+    hKey: windows.HKEY,
+    lpSubKey: windows.LPCWSTR,
+    Reserved: windows.DWORD,
+    lpClass: ?windows.LPCWSTR,
+    dwOptions: windows.DWORD,
+    samDesired: windows.REGSAM,
+    lpSecurityAttributes: ?*anyopaque,
+    phkResult: *windows.HKEY,
+    lpdwDisposition: ?*windows.DWORD,
+) callconv(.winapi) windows.LSTATUS;
+
+extern "advapi32" fn RegSetValueExW(
+    hKey: windows.HKEY,
+    lpValueName: windows.LPCWSTR,
+    Reserved: windows.DWORD,
+    dwType: windows.DWORD,
+    lpData: ?[*]const u8,
+    cbData: windows.DWORD,
+) callconv(.winapi) windows.LSTATUS;
+
+extern "advapi32" fn RegDeleteTreeW(
+    hKey: windows.HKEY,
+    lpSubKey: ?windows.LPCWSTR,
+) callconv(.winapi) windows.LSTATUS;
+
+extern "kernel32" fn ExpandEnvironmentStringsW(
+    lpSrc: windows.LPCWSTR,
+    lpDst: ?[*]u16,
+    nSize: windows.DWORD,
+) callconv(.winapi) windows.DWORD;
+
+/// Expand REG_EXPAND_SZ data (e.g. "%ProgramFiles%\\Game") against the process
+/// environment. Falls back to the unexpanded string when expansion fails.
+fn expandRegEnvUtf8(allocator: std.mem.Allocator, s: []const u8) ?[]u8 {
+    const dup = allocator.dupe(u8, s) catch return null;
+    const wsrc = std.unicode.utf8ToUtf16LeAllocZ(allocator, s) catch return dup;
+    defer allocator.free(wsrc);
+
+    const need = ExpandEnvironmentStringsW(wsrc.ptr, null, 0);
+    if (need == 0 or need > 8192) return dup;
+    const wdst = allocator.alloc(u16, need) catch return dup;
+    defer allocator.free(wdst);
+    const n = ExpandEnvironmentStringsW(wsrc.ptr, wdst.ptr, @intCast(need));
+    if (n == 0) return dup;
+    var len: usize = @intCast(n);
+    if (len > 0 and wdst[len - 1] == 0) len -= 1;
+    return std.unicode.utf16LeToUtf8Alloc(allocator, wdst[0..len]) catch dup;
+}
+
+/// Read a string registry value (REG_SZ or REG_EXPAND_SZ, the latter expanded).
+/// Returns null for missing values, other types and empty/invalid data.
+fn queryRegStringUtf8(allocator: std.mem.Allocator, hk: windows.HKEY, name: []const u8) ?[]u8 {
+    const wname = std.unicode.utf8ToUtf16LeAllocZ(allocator, name) catch return null;
+    defer allocator.free(wname);
+
+    var dtype: windows.DWORD = 0;
+    var cb: windows.DWORD = 0;
+    var st = advapi32.RegQueryValueExW(hk, wname.ptr, null, &dtype, null, &cb);
+    if (st != 0) return null;
+    if (dtype != reg_type_sz and dtype != reg_type_expand_sz) return null;
+    if (cb == 0 or cb > max_reg_value_bytes) return null;
+
+    const raw = allocator.alloc(u16, cb / 2 + 1) catch return null;
+    defer allocator.free(raw);
+    var cb2: windows.DWORD = cb;
+    st = advapi32.RegQueryValueExW(hk, wname.ptr, null, null, @ptrCast(raw.ptr), &cb2);
+    if (st != 0) return null;
+
+    var len: usize = @as(usize, @intCast(cb2)) / 2;
+    while (len > 0 and raw[len - 1] == 0) len -= 1;
+    if (len == 0) return null;
+    const utf8 = std.unicode.utf16LeToUtf8Alloc(allocator, raw[0..len]) catch return null;
+    if (dtype == reg_type_expand_sz) {
+        defer allocator.free(utf8);
+        return expandRegEnvUtf8(allocator, utf8);
+    }
+    return utf8;
+}
+
+const RegSubKey = struct { name8: []u8, name16: [:0]u16 };
+
+/// Enumerate subkey names of `hk` (bounded; unreadable names are skipped).
+fn enumRegSubKeys(
+    allocator: std.mem.Allocator,
+    hk: windows.HKEY,
+    max_keys: usize,
+) Error![]RegSubKey {
+    var names = std.ArrayList(RegSubKey).init(allocator);
+    errdefer {
+        for (names.items) |sk| {
+            allocator.free(sk.name8);
+            allocator.free(sk.name16);
+        }
+        names.deinit();
+    }
+    var idx: windows.DWORD = 0;
+    while (idx < max_keys) : (idx += 1) {
+        var buf: [256]u16 = undefined;
+        var cch: windows.DWORD = buf.len;
+        const st = RegEnumKeyExW(hk, idx, &buf, &cch, null, null, null, null);
+        if (st != 0) break; // includes ERROR_NO_MORE_ITEMS
+        if (cch == 0) continue;
+        const name16 = allocator.allocSentinel(u16, cch, 0) catch return error.OutOfMemory;
+        @memcpy(name16, buf[0..cch]);
+        const name8 = std.unicode.utf16LeToUtf8Alloc(allocator, buf[0..cch]) catch {
+            allocator.free(name16);
+            continue;
+        };
+        names.append(.{ .name8 = name8, .name16 = name16 }) catch return error.OutOfMemory;
+    }
+    return names.toOwnedSlice() catch error.OutOfMemory;
+}
+
+fn openRegKey(hroot: windows.HKEY, subkey_utf8: []const u8) ?windows.HKEY {
+    const w = std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, subkey_utf8) catch return null;
+    defer std.heap.page_allocator.free(w);
+    var hk: windows.HKEY = undefined;
+    const st = advapi32.RegOpenKeyExW(hroot, w.ptr, 0, reg_key_read, &hk);
+    if (st != 0) return null;
+    return hk;
+}
+
+fn openRegSubKey(hroot: windows.HKEY, name16: [:0]const u16) ?windows.HKEY {
+    var hk: windows.HKEY = undefined;
+    const st = advapi32.RegOpenKeyExW(hroot, name16.ptr, 0, reg_key_read, &hk);
+    if (st != 0) return null;
+    return hk;
+}
+
+const RegRoot = struct { hroot: windows.HKEY, subkey: []const u8 };
+
+/// Resolve a launcher's scan root. When `env_name` is set the value is used as
+/// an HKCU subkey path instead of the HKLM default (test seam).
+fn collectRegRoot(
+    temp: std.mem.Allocator,
+    comptime env_name: []const u8,
+    default_subkey: []const u8,
+) ?RegRoot {
+    if (win.getEnvUtf8(temp, env_name)) |ov| {
+        const t = trimRoot(ov);
+        if (t.len == 0) return null;
+        return .{ .hroot = windows.HKEY_CURRENT_USER, .subkey = t };
+    }
+    return .{ .hroot = windows.HKEY_LOCAL_MACHINE, .subkey = default_subkey };
+}
+
+/// GOG: each subkey of the Games root holds `gameName`, `path` (install dir)
+/// and `exe` (bare filename or full path). Xbox/Game Pass games are not covered.
+fn scanGogRegKey(
+    temp: std.mem.Allocator,
+    allocator: std.mem.Allocator,
+    list: *GameList,
+    hk_root: windows.HKEY,
+    result: *ScanResult,
+) Error!void {
+    const subs = enumRegSubKeys(temp, hk_root, max_reg_sub_keys) catch return;
+    for (subs) |sub| {
+        const hk = openRegSubKey(hk_root, sub.name16) orelse continue;
+        defer _ = advapi32.RegCloseKey(hk);
+
+        const path_raw = queryRegStringUtf8(temp, hk, "path") orelse continue;
+        const dir = trimRoot(path_raw);
+        if (dir.len == 0) continue;
+
+        var label: []const u8 = "";
+        if (queryRegStringUtf8(temp, hk, "gameName")) |raw| {
+            const t = std.mem.trim(u8, raw, " \t\r\n");
+            if (t.len > 0) label = t;
+        }
+
+        // The `exe` value may be a bare filename or a full path; store basename only.
+        var exe: ?[]const u8 = null;
+        if (queryRegStringUtf8(temp, hk, "exe")) |exe_raw| {
+            var base = exe_raw;
+            if (std.mem.lastIndexOfAny(u8, exe_raw, "/\\")) |i| base = exe_raw[i + 1 ..];
+            exe = normalizeExe(temp, base) catch null;
+        }
+        if (exe == null) exe = findBestExe(temp, dir, label);
+        const exe_name = exe orelse continue;
+
+        if (label.len == 0) label = std.fs.path.basename(dir);
+        if (label.len == 0) label = exeStem(exe_name);
+
+        var id_base: ?[]const u8 = null;
+        if (explicitIdPartAlloc(temp, sub.name8) catch null) |part| {
+            id_base = std.fmt.allocPrint(temp, "gog-{s}", .{part}) catch null;
+        }
+        try scanRecord(allocator, list, label, exe_name, "gog", id_base, result);
+    }
+}
+
+/// Ubisoft Connect: each subkey of the Installs root is a numeric game id with
+/// an `InstallDir` value; label comes from the install folder name.
+fn scanUbisoftRegKey(
+    temp: std.mem.Allocator,
+    allocator: std.mem.Allocator,
+    list: *GameList,
+    hk_root: windows.HKEY,
+    result: *ScanResult,
+) Error!void {
+    const subs = enumRegSubKeys(temp, hk_root, max_reg_sub_keys) catch return;
+    for (subs) |sub| {
+        const hk = openRegSubKey(hk_root, sub.name16) orelse continue;
+        defer _ = advapi32.RegCloseKey(hk);
+
+        const path_raw = queryRegStringUtf8(temp, hk, "InstallDir") orelse continue;
+        const dir = trimRoot(path_raw);
+        if (dir.len == 0) continue;
+
+        const label = std.fs.path.basename(dir);
+        if (label.len == 0) continue;
+
+        const exe = findBestExe(temp, dir, label) orelse continue;
+
+        var id_base: ?[]const u8 = null;
+        if (explicitIdPartAlloc(temp, sub.name8) catch null) |part| {
+            id_base = std.fmt.allocPrint(temp, "ubisoft-{s}", .{part}) catch null;
+        }
+        try scanRecord(allocator, list, label, exe, "ubisoft", id_base, result);
+    }
+}
+
+/// EA app / Origin: subkeys under `EA Games` (named by title) and `Origin Games`
+/// (numeric) both carry an `Install Dir` value (often REG_EXPAND_SZ); label comes
+/// from `ProductName`/`DisplayName` when present, else the folder name. EA app
+/// JSON manifests are intentionally not parsed (kept out for robustness).
+fn scanEaRegKey(
+    temp: std.mem.Allocator,
+    allocator: std.mem.Allocator,
+    list: *GameList,
+    hk_root: windows.HKEY,
+    result: *ScanResult,
+) Error!void {
+    const subs = enumRegSubKeys(temp, hk_root, max_reg_sub_keys) catch return;
+    for (subs) |sub| {
+        const hk = openRegSubKey(hk_root, sub.name16) orelse continue;
+        defer _ = advapi32.RegCloseKey(hk);
+
+        const path_raw = queryRegStringUtf8(temp, hk, "Install Dir") orelse continue;
+        const dir = trimRoot(path_raw);
+        if (dir.len == 0) continue;
+
+        var label: []const u8 = "";
+        for ([_][]const u8{ "ProductName", "DisplayName" }) |value_name| {
+            if (queryRegStringUtf8(temp, hk, value_name)) |raw| {
+                const t = std.mem.trim(u8, raw, " \t\r\n");
+                if (t.len > 0) {
+                    label = t;
+                    break;
+                }
+            }
+        }
+        if (label.len == 0) label = std.fs.path.basename(dir);
+        if (label.len == 0) continue;
+
+        const exe = findBestExe(temp, dir, label) orelse continue;
+
+        var id_base: ?[]const u8 = null;
+        if (explicitIdPartAlloc(temp, sub.name8) catch null) |part| {
+            id_base = std.fmt.allocPrint(temp, "ea-{s}", .{part}) catch null;
+        }
+        try scanRecord(allocator, list, label, exe, "ea", id_base, result);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Public scan entry point
 // ---------------------------------------------------------------------------
 
@@ -1079,6 +1378,41 @@ pub fn scanInstalled(allocator: std.mem.Allocator, list: *GameList) Error!ScanRe
     total.scanned += er.scanned;
     total.added += er.added;
     total.updated += er.updated;
+
+    // GOG (Xbox/Game Pass is out of scope; those games can be added manually).
+    if (collectRegRoot(temp, "POLS_GOG_REG_KEY", "SOFTWARE\\WOW6432Node\\GOG.com\\Games")) |root| {
+        if (openRegKey(root.hroot, root.subkey)) |hk| {
+            defer _ = advapi32.RegCloseKey(hk);
+            try scanGogRegKey(temp, allocator, list, hk, &total);
+        }
+    }
+
+    // Ubisoft Connect.
+    if (collectRegRoot(temp, "POLS_UBISOFT_REG_KEY", "SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs")) |root| {
+        if (openRegKey(root.hroot, root.subkey)) |hk| {
+            defer _ = advapi32.RegCloseKey(hk);
+            try scanUbisoftRegKey(temp, allocator, list, hk, &total);
+        }
+    }
+
+    // EA app / Origin. The env seam replaces both HKLM default roots with one
+    // HKCU subkey; without the seam both HKLM roots are scanned.
+    var ea_roots = std.ArrayList(RegRoot).init(temp);
+    if (win.getEnvUtf8(temp, "POLS_EA_REG_KEY")) |ov| {
+        const t = trimRoot(ov);
+        if (t.len > 0) {
+            ea_roots.append(.{ .hroot = windows.HKEY_CURRENT_USER, .subkey = t }) catch return error.OutOfMemory;
+        }
+    } else {
+        ea_roots.append(.{ .hroot = windows.HKEY_LOCAL_MACHINE, .subkey = "SOFTWARE\\WOW6432Node\\EA Games" }) catch return error.OutOfMemory;
+        ea_roots.append(.{ .hroot = windows.HKEY_LOCAL_MACHINE, .subkey = "SOFTWARE\\WOW6432Node\\Origin Games" }) catch return error.OutOfMemory;
+    }
+    for (ea_roots.items) |root| {
+        if (openRegKey(root.hroot, root.subkey)) |hk| {
+            defer _ = advapi32.RegCloseKey(hk);
+            try scanEaRegKey(temp, allocator, list, hk, &total);
+        }
+    }
 
     return total;
 }
@@ -1604,11 +1938,27 @@ test "scanInstalled honors POLS_STEAM_DIR and POLS_EPIC_MANIFESTS_DIR overrides"
     defer if (old_steam) |v| testing.allocator.free(v);
     const old_epic = win.getEnvUtf8(testing.allocator, "POLS_EPIC_MANIFESTS_DIR");
     defer if (old_epic) |v| testing.allocator.free(v);
+    const old_gog = win.getEnvUtf8(testing.allocator, "POLS_GOG_REG_KEY");
+    defer if (old_gog) |v| testing.allocator.free(v);
+    const old_ea = win.getEnvUtf8(testing.allocator, "POLS_EA_REG_KEY");
+    defer if (old_ea) |v| testing.allocator.free(v);
+    const old_ubi = win.getEnvUtf8(testing.allocator, "POLS_UBISOFT_REG_KEY");
+    defer if (old_ubi) |v| testing.allocator.free(v);
     defer setTestEnv(ta, "POLS_STEAM_DIR", old_steam);
     defer setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", old_epic);
+    defer setTestEnv(ta, "POLS_GOG_REG_KEY", old_gog);
+    defer setTestEnv(ta, "POLS_EA_REG_KEY", old_ea);
+    defer setTestEnv(ta, "POLS_UBISOFT_REG_KEY", old_ubi);
 
     setTestEnv(ta, "POLS_STEAM_DIR", steam_root);
     setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", manifests_dir);
+    // Point the new launcher seams at HKCU subkeys that never exist, so real
+    // launcher registry entries on this machine cannot leak into the counts.
+    const reg_stamp = @as(u64, @truncate(@as(u128, @bitCast(std.time.nanoTimestamp()))));
+    const reg_missing = try std.fmt.allocPrint(ta, "Software\\PolsGamesEnvMissing-{d}", .{reg_stamp});
+    setTestEnv(ta, "POLS_GOG_REG_KEY", reg_missing);
+    setTestEnv(ta, "POLS_EA_REG_KEY", try std.fmt.allocPrint(ta, "{s}-ea", .{reg_missing}));
+    setTestEnv(ta, "POLS_UBISOFT_REG_KEY", try std.fmt.allocPrint(ta, "{s}-ubi", .{reg_missing}));
 
     var list = GameList.init(testing.allocator);
     defer list.deinit();
@@ -1639,4 +1989,275 @@ test "missing discovery roots are tolerated" {
     const er = try scanEpicManifestDirs(testing.allocator, &list, &roots);
     try testing.expectEqual(@as(usize, 0), er.scanned);
     try testing.expectEqual(@as(usize, 0), er.added);
+}
+
+// ---------------------------------------------------------------------------
+// Registry scan tests (GOG / EA / Ubisoft) via HKCU test keys
+// ---------------------------------------------------------------------------
+
+fn testCreateRegKey(allocator: std.mem.Allocator, hroot: windows.HKEY, subkey: []const u8) !windows.HKEY {
+    const w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, subkey);
+    defer allocator.free(w);
+    var hk: windows.HKEY = undefined;
+    const st = RegCreateKeyExW(hroot, w.ptr, 0, null, 0, reg_key_write, null, &hk, null);
+    if (st != 0) return error.RegCreateFailed;
+    return hk;
+}
+
+fn testSetRegString(
+    allocator: std.mem.Allocator,
+    hk: windows.HKEY,
+    name: []const u8,
+    value: []const u8,
+    expand: bool,
+) !void {
+    const wname = try std.unicode.utf8ToUtf16LeAllocZ(allocator, name);
+    defer allocator.free(wname);
+    const wval = try std.unicode.utf8ToUtf16LeAllocZ(allocator, value);
+    defer allocator.free(wval);
+    const dtype: windows.DWORD = if (expand) reg_type_expand_sz else reg_type_sz;
+    const st = RegSetValueExW(hk, wname.ptr, 0, dtype, @ptrCast(wval.ptr), @intCast(wval.len * 2));
+    if (st != 0) return error.RegSetFailed;
+}
+
+fn testSetRegDword(allocator: std.mem.Allocator, hk: windows.HKEY, name: []const u8, value: u32) !void {
+    const wname = try std.unicode.utf8ToUtf16LeAllocZ(allocator, name);
+    defer allocator.free(wname);
+    var v = value;
+    const st = RegSetValueExW(hk, wname.ptr, 0, reg_type_dword, @ptrCast(&v), 4);
+    if (st != 0) return error.RegSetFailed;
+}
+
+fn testDeleteRegTree(allocator: std.mem.Allocator, hroot: windows.HKEY, subkey: []const u8) void {
+    const w = std.unicode.utf8ToUtf16LeAllocZ(allocator, subkey) catch return;
+    defer allocator.free(w);
+    _ = RegDeleteTreeW(hroot, w.ptr);
+}
+
+test "GOG/EA/Ubisoft registry scan from HKCU test keys with rescan and malformed entries" {
+    var td = try TestDir.init(testing.allocator, "reg");
+    defer td.deinit();
+    const ta = td.alloc();
+
+    // Unique HKCU test root; deleted (tree) on exit, even on failure.
+    const reg_stamp = @as(u64, @truncate(@as(u128, @bitCast(std.time.nanoTimestamp()))));
+    const reg_root = try std.fmt.allocPrint(ta, "Software\\PolsGamesRegTest-{d}", .{reg_stamp});
+    defer testDeleteRegTree(ta, windows.HKEY_CURRENT_USER, reg_root);
+
+    const gog_sub = try std.fmt.allocPrint(ta, "{s}\\GOG", .{reg_root});
+    const ea_sub = try std.fmt.allocPrint(ta, "{s}\\EA", .{reg_root});
+    const ubi_sub = try std.fmt.allocPrint(ta, "{s}\\Ubi", .{reg_root});
+
+    // --- GOG: gameName/path/exe present ---
+    const gog_dir = try std.fs.path.join(ta, &.{ td.path, "GogGame" });
+    try writeExeRel(ta, gog_dir, "GogGame.exe", 1000);
+    try writeExeRel(ta, gog_dir, "GogLauncher.exe", 9000);
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\1207658918", .{gog_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegString(ta, hk, "gameName", "Gog Test Game", false);
+        try testSetRegString(ta, hk, "path", gog_dir, false);
+        try testSetRegString(ta, hk, "exe", "GogGame.exe", false);
+    }
+
+    // --- GOG: no gameName, malformed exe value -> fallback to folder label + findBestExe ---
+    const gog_dir2 = try std.fs.path.join(ta, &.{ td.path, "GogFallback" });
+    try writeExeRel(ta, gog_dir2, "RealGame.exe", 1500);
+    try writeExeRel(ta, gog_dir2, "Launcher.exe", 20000);
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\42", .{gog_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegString(ta, hk, "path", gog_dir2, false);
+        try testSetRegString(ta, hk, "exe", "not-valid.txt", false);
+    }
+
+    // --- GOG: malformed subkey (wrong value types, no path) is skipped ---
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\777", .{gog_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegDword(ta, hk, "gameName", 12345);
+        try testSetRegDword(ta, hk, "path", 54321);
+    }
+
+    // --- Ubisoft: InstallDir only; label from folder name ---
+    const ubi_dir = try std.fs.path.join(ta, &.{ td.path, "UbiInstall" });
+    try writeExeRel(ta, ubi_dir, "UbiGame.exe", 8000);
+    try writeExeRel(ta, ubi_dir, "Launcher.exe", 12000);
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\1234", .{ubi_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegString(ta, hk, "InstallDir", ubi_dir, false);
+    }
+
+    // --- Ubisoft: empty InstallDir is skipped ---
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\99", .{ubi_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegString(ta, hk, "InstallDir", "", false);
+    }
+
+    // --- EA: "EA Games"-style named subkey with REG_EXPAND_SZ "Install Dir" ---
+    const ea_dir = try std.fs.path.join(ta, &.{ td.path, "EaGame" });
+    try writeExeRel(ta, ea_dir, "EaGame.exe", 5000);
+    try writeExeRel(ta, ea_dir, "Uninstall.exe", 9000);
+
+    const old_ea_dir_env = win.getEnvUtf8(testing.allocator, "POLS_TEST_EA_DIR");
+    defer if (old_ea_dir_env) |v| testing.allocator.free(v);
+    defer setTestEnv(ta, "POLS_TEST_EA_DIR", old_ea_dir_env);
+    setTestEnv(ta, "POLS_TEST_EA_DIR", ea_dir);
+
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\Origin Test Game", .{ea_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        // %POLS_TEST_EA_DIR% must be expanded (REG_EXPAND_SZ).
+        try testSetRegString(ta, hk, "Install Dir", "%POLS_TEST_EA_DIR%", true);
+        try testSetRegString(ta, hk, "ProductName", "EA Test Game", false);
+    }
+
+    // --- EA: "Origin Games"-style numeric subkey without ProductName ---
+    const ea_dir2 = try std.fs.path.join(ta, &.{ td.path, "EaGame2" });
+    try writeExeRel(ta, ea_dir2, "OtherGame.exe", 6000);
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\1025180", .{ea_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegString(ta, hk, "Install Dir", ea_dir2, false);
+    }
+
+    // --- EA: malformed subkey (wrong value type) is skipped ---
+    {
+        const hk = try testCreateRegKey(ta, windows.HKEY_CURRENT_USER, try std.fmt.allocPrint(ta, "{s}\\broken", .{ea_sub}));
+        defer _ = advapi32.RegCloseKey(hk);
+        try testSetRegDword(ta, hk, "Install Dir", 42);
+    }
+
+    // Env seams: HKCU test roots replace the HKLM defaults; Steam/Epic point at
+    // missing roots so real launcher entries cannot leak into the counts.
+    const old_steam = win.getEnvUtf8(testing.allocator, "POLS_STEAM_DIR");
+    defer if (old_steam) |v| testing.allocator.free(v);
+    const old_epic = win.getEnvUtf8(testing.allocator, "POLS_EPIC_MANIFESTS_DIR");
+    defer if (old_epic) |v| testing.allocator.free(v);
+    const old_gog = win.getEnvUtf8(testing.allocator, "POLS_GOG_REG_KEY");
+    defer if (old_gog) |v| testing.allocator.free(v);
+    const old_ea = win.getEnvUtf8(testing.allocator, "POLS_EA_REG_KEY");
+    defer if (old_ea) |v| testing.allocator.free(v);
+    const old_ubi = win.getEnvUtf8(testing.allocator, "POLS_UBISOFT_REG_KEY");
+    defer if (old_ubi) |v| testing.allocator.free(v);
+    defer setTestEnv(ta, "POLS_STEAM_DIR", old_steam);
+    defer setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", old_epic);
+    defer setTestEnv(ta, "POLS_GOG_REG_KEY", old_gog);
+    defer setTestEnv(ta, "POLS_EA_REG_KEY", old_ea);
+    defer setTestEnv(ta, "POLS_UBISOFT_REG_KEY", old_ubi);
+    setTestEnv(ta, "POLS_STEAM_DIR", try std.fs.path.join(ta, &.{ td.path, "no-steam" }));
+    setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", try std.fs.path.join(ta, &.{ td.path, "no-epic" }));
+    setTestEnv(ta, "POLS_GOG_REG_KEY", gog_sub);
+    setTestEnv(ta, "POLS_EA_REG_KEY", ea_sub);
+    setTestEnv(ta, "POLS_UBISOFT_REG_KEY", ubi_sub);
+
+    var list = GameList.init(testing.allocator);
+    defer list.deinit();
+
+    // Scanned: gog-1207658918, gog-42, ubisoft-1234, ea-origin-test-game,
+    // ea-1025180. Malformed gog-777 / ubisoft-99 / ea-broken are skipped.
+    const res = try scanInstalled(testing.allocator, &list);
+    try testing.expectEqual(@as(usize, 5), res.scanned);
+    try testing.expectEqual(@as(usize, 5), res.added);
+    try testing.expectEqual(@as(usize, 5), list.games.items.len);
+
+    const gog1 = findGame(&list, "gog-1207658918") orelse return error.TestExpectedFound;
+    try testing.expectEqualStrings("Gog Test Game", gog1.label);
+    try testing.expectEqualStrings("GogGame.exe", gog1.exe);
+    try testing.expectEqualStrings("gog", gog1.source);
+    try testing.expect(gog1.enabled);
+
+    const gog2 = findGame(&list, "gog-42") orelse return error.TestExpectedFound;
+    try testing.expectEqualStrings("GogFallback", gog2.label);
+    try testing.expectEqualStrings("RealGame.exe", gog2.exe);
+    try testing.expectEqualStrings("gog", gog2.source);
+
+    try testing.expect(findGame(&list, "gog-777") == null);
+
+    const ubi1 = findGame(&list, "ubisoft-1234") orelse return error.TestExpectedFound;
+    try testing.expectEqualStrings("UbiInstall", ubi1.label);
+    try testing.expectEqualStrings("UbiGame.exe", ubi1.exe);
+    try testing.expectEqualStrings("ubisoft", ubi1.source);
+
+    try testing.expect(findGame(&list, "ubisoft-99") == null);
+
+    const ea1 = findGame(&list, "ea-Origin-Test-Game") orelse return error.TestExpectedFound;
+    try testing.expectEqualStrings("EA Test Game", ea1.label);
+    try testing.expectEqualStrings("EaGame.exe", ea1.exe);
+    try testing.expectEqualStrings("ea", ea1.source);
+
+    const ea2 = findGame(&list, "ea-1025180") orelse return error.TestExpectedFound;
+    try testing.expectEqualStrings("EaGame2", ea2.label);
+    try testing.expectEqualStrings("OtherGame.exe", ea2.exe);
+    try testing.expectEqualStrings("ea", ea2.source);
+
+    try testing.expect(findGame(&list, "ea-broken") == null);
+
+    // Re-scan: dedupe, no duplicates, nothing added.
+    const res2 = try scanInstalled(testing.allocator, &list);
+    try testing.expectEqual(@as(usize, 5), res2.scanned);
+    try testing.expectEqual(@as(usize, 0), res2.added);
+    try testing.expectEqual(@as(usize, 5), list.games.items.len);
+
+    // Dedupe against a manually tracked exe (case-insensitive).
+    var list2 = GameList.init(testing.allocator);
+    defer list2.deinit();
+    try testing.expect(try addGame(testing.allocator, &list2, "Manual GOG", "C:\\Elsewhere\\goggame.EXE", "manual"));
+    const res3 = try scanInstalled(testing.allocator, &list2);
+    try testing.expectEqual(@as(usize, 5), res3.scanned);
+    try testing.expectEqual(@as(usize, 4), res3.added);
+    try testing.expectEqual(@as(usize, 5), list2.games.items.len);
+    try testing.expectEqualStrings("Manual GOG", findGame(&list2, "goggame").?.label);
+
+    // Re-scan updates the exe of an existing scanned entry with the same id
+    // (same update path as Steam/Epic scans).
+    var list3 = GameList.init(testing.allocator);
+    defer list3.deinit();
+    try testing.expect(try addGameInternal(testing.allocator, &list3, "Gog Test Game", "OldLauncher.exe", "gog", "gog-1207658918"));
+    const res4 = try scanInstalled(testing.allocator, &list3);
+    try testing.expectEqual(@as(usize, 1), res4.updated);
+    try testing.expectEqualStrings("GogGame.exe", findGame(&list3, "gog-1207658918").?.exe);
+}
+
+test "registry scan tolerates missing HKCU seam roots" {
+    var tx = try TestDir.init(testing.allocator, "reg-missing");
+    defer tx.deinit();
+    const ta = tx.alloc();
+
+    const reg_stamp = @as(u64, @truncate(@as(u128, @bitCast(std.time.nanoTimestamp()))));
+    const missing = try std.fmt.allocPrint(ta, "Software\\PolsGamesRegMissing-{d}", .{reg_stamp});
+
+    const old_gog = win.getEnvUtf8(testing.allocator, "POLS_GOG_REG_KEY");
+    defer if (old_gog) |v| testing.allocator.free(v);
+    const old_ea = win.getEnvUtf8(testing.allocator, "POLS_EA_REG_KEY");
+    defer if (old_ea) |v| testing.allocator.free(v);
+    const old_ubi = win.getEnvUtf8(testing.allocator, "POLS_UBISOFT_REG_KEY");
+    defer if (old_ubi) |v| testing.allocator.free(v);
+    const old_steam = win.getEnvUtf8(testing.allocator, "POLS_STEAM_DIR");
+    defer if (old_steam) |v| testing.allocator.free(v);
+    const old_epic = win.getEnvUtf8(testing.allocator, "POLS_EPIC_MANIFESTS_DIR");
+    defer if (old_epic) |v| testing.allocator.free(v);
+    defer setTestEnv(ta, "POLS_GOG_REG_KEY", old_gog);
+    defer setTestEnv(ta, "POLS_EA_REG_KEY", old_ea);
+    defer setTestEnv(ta, "POLS_UBISOFT_REG_KEY", old_ubi);
+    defer setTestEnv(ta, "POLS_STEAM_DIR", old_steam);
+    defer setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", old_epic);
+    setTestEnv(ta, "POLS_GOG_REG_KEY", missing);
+    setTestEnv(ta, "POLS_EA_REG_KEY", missing);
+    setTestEnv(ta, "POLS_UBISOFT_REG_KEY", missing);
+    // Point Steam/Epic at missing roots too, so the whole scan is deterministic
+    // regardless of real launchers installed on this machine.
+    setTestEnv(ta, "POLS_STEAM_DIR", try std.fs.path.join(ta, &.{ tx.path, "no-steam" }));
+    setTestEnv(ta, "POLS_EPIC_MANIFESTS_DIR", try std.fs.path.join(ta, &.{ tx.path, "no-epic" }));
+
+    var list = GameList.init(testing.allocator);
+    defer list.deinit();
+
+    // Missing roots must not fail the scan; nothing is contributed.
+    const res = try scanInstalled(testing.allocator, &list);
+    try testing.expectEqual(@as(usize, 0), res.scanned);
+    try testing.expectEqual(@as(usize, 0), res.added);
+    try testing.expectEqual(@as(usize, 0), list.games.items.len);
 }
