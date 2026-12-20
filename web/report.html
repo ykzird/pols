@@ -444,7 +444,43 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       virtArr.set('hotspot_delta', d);
       virtMeta.set('hotspot_delta', { key: 'hotspot_delta', label: 'Hotspot − GPU temp', unit: '°C', decimals: 1 });
     }
-    const getArr = key => virtArr.has(key) ? virtArr.get(key) : (colIdx[key] === undefined ? null : S[colIdx[key]]);
+    // FPS is frequently bimodal/jittery at poll rate (alternating low/high samples). A short
+    // centered moving average smooths out sample-to-sample alternation while preserving
+    // sustained level shifts; sparse segments with too few finite neighbours fall back to the
+    // raw sample so gap regions are never smeared or invented.
+    const smoothMs = new Map([['fps', 300], ['fps99', 300]]);
+    const smoothCache = new Map();
+    function smoothArr(key, src) {
+      if (smoothCache.has(key)) return smoothCache.get(key);
+      const probe = smoothMs.get(key) || 0;
+      const rad = Math.max(0, Math.round((probe / 2) / dt));
+      if (!rad) { smoothCache.set(key, src); return src; }
+      const half = probe / 2;
+      const out = new Float64Array(N).fill(NaN);
+      for (let i = 0; i < N; i++) {
+        const sid = sessionOf[i];
+        const lo = Math.max(0, i - rad), hi = Math.min(N - 1, i + rad);
+        let sum = 0, cnt = 0;
+        for (let j = lo; j <= hi; j++) {
+          if (sessionOf[j] !== sid || Math.abs(T[j] - T[i]) > half) continue;
+          const v = src[j];
+          if (v === v && isFinite(v) && v >= 0 && v <= 1000) { sum += v; cnt++; }
+        }
+        if (cnt >= Math.max(1, Math.ceil((hi - lo + 1) * 0.5))) out[i] = sum / cnt;
+        else {
+          const rv = src[i];
+          out[i] = (rv === rv && isFinite(rv) && rv >= 0 && rv <= 1000) ? rv : NaN;
+        }
+      }
+      smoothCache.set(key, out);
+      return out;
+    }
+    const getArr = key => {
+      if (virtArr.has(key)) return virtArr.get(key);
+      if (colIdx[key] === undefined) return null;
+      const src = S[colIdx[key]];
+      return smoothMs.has(key) ? smoothArr(key, src) : src;
+    };
     const hasKey = key => virtArr.has(key) || colIdx[key] !== undefined;
 
     const medianRange = (arr, from, to) => {
@@ -581,8 +617,10 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
       { key: 'gpu_sclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 400, activeFrac: 0.60, absMin: 500, rel: 0.30, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70 },
       { key: 'gpu_mclk',    kind: 'drop',  type: 'gpu_clock_drop', activeFloor: 800, activeFrac: 0.60, absMin: 80,  rel: 0.05, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.75 },
       { key: 'gpu_voltage', kind: 'drop',  type: 'gpu_voltage_drop', activeFloor: 900, activeFrac: 0.70, absMin: 120, rel: 0.10, minDurMs: Math.max(0, dt * 0.8), recoverFrac: 0.70, supportOnly: true },
-      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.40, noiseCapRel: 0.55, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70 },
-      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, noiseCapRel: 0.55, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true },
+      // FPS noise is handled by the short moving average above; keep the MAD cap below the
+      // relative drop threshold so jittery baselines cannot mask a sustained ~45% FPS drop.
+      { key: 'fps',         kind: 'drop',  type: 'fps_drop', activeFloor: 8,   activeFrac: 0.15, absMin: 20,  rel: 0.33, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70 },
+      { key: 'fps99',       kind: 'drop',  type: 'fps_drop', activeFloor: 12,  activeFrac: 0.20, absMin: 25,  rel: 0.35, noiseCapRel: 0.30, minDurMs: Math.max(400, dt * 1.5), recoverFrac: 0.70, supportOnly: true },
       { key: 'frametime',   kind: 'spike', type: 'stutter', activeFloor: 3,   activeFrac: 0.50, absMin: 8,   rel: 0.80, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'micro_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 20,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
       { key: 'heavy_stutter', kind: 'spike', type: 'stutter', activeFloor: 0, activeFrac: 0,    absMin: 10,  rel: 0.50, minDurMs: Math.max(0, dt * 0.8), allowSparse: true, bracketFrac: 1.5 },
@@ -684,9 +722,11 @@ button.btn.an-export{padding:3px 9px;font-size:11px;border-radius:7px}
         if (runDur < sig.minDurMs - 1e-6) continue;
         const sid = sessionOf[s];
         if (T[s] < T[sessStart[sid]] + EDGE_MS || T[e] > T[sessEnd[sid]] - EDGE_MS) continue;
+        // report the actual extreme observed in the run even when detection used a smoothed series
+        const extArr = smoothMs.has(sig.key) ? S[colIdx[sig.key]] : arr;
         let extreme = sig.kind === 'drop' ? Infinity : -Infinity, exIdx = s;
         for (let j = s; j <= e; j++) {
-          const v = arr[j]; if (v !== v || !isFinite(v)) continue;
+          const v = extArr[j]; if (v !== v || !isFinite(v)) continue;
           if ((sig.kind === 'drop' && v < extreme) || (sig.kind === 'spike' && v > extreme)) { extreme = v; exIdx = j; }
         }
         if (!isFinite(extreme)) continue;

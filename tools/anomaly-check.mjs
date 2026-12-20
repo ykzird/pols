@@ -351,6 +351,43 @@ test('jittery 45% FPS drop is detected despite brief recoveries', () => {
   assert(hit, 'expected fps_drop event, got: ' + res.events.map(e => e.type).join(','));
 });
 
+function bimodalFpsSeries() {
+  const drop = (t) => t >= 12000 && t < 13500;
+  return makeSeries(800, 50, [
+    ['gpu_usage', 'GPU utilization', '%', 1, 90],
+    ['gpu_power', 'GPU power', 'W', 0, 220],
+    ['gpu_sclk', 'GPU core clock', 'MHz', 0, 2100],
+    ['fps', 'FPS', 'FPS', 1, (i, t) => {
+      // Strongly bimodal poll-rate FPS: high/low modes alternate with slight jitter.
+      const base = i % 2 === 0 ? 64 + (i % 3) : 85 - (i % 4);
+      return drop(t) ? base * 0.55 : base;
+    }]
+  ]);
+}
+
+test('bimodal noisy 45% FPS drop is detected as fps_drop', () => {
+  const { T, S, cols, run } = bimodalFpsSeries();
+  const res = detect(T, S, cols, run);
+  const hits = res.events.filter(ev => ev.type === 'fps_drop' &&
+    ev.end >= 12000 - 500 && ev.start <= 13500 + 500 &&
+    (ev.metrics || []).some(m => m.key === 'fps'));
+  assert(hits.length === 1, 'expected 1 fps_drop on bimodal 45% drop, got ' + res.events.length +
+    ' events: ' + res.events.map(e => e.type + '@' + e.start + '-' + e.end).join(','));
+});
+
+test('strict preset does not fragment a sustained noisy FPS drop', () => {
+  const { T, S, cols, run } = bimodalFpsSeries();
+  const bal = detectWithOpts(T, S, cols, run, { sensitivity: 'balanced' });
+  const strict = detectWithOpts(T, S, cols, run, { sensitivity: 'strict' });
+  const inDrop = ev => ev.end >= 12000 - 500 && ev.start <= 13500 + 500;
+  const balFps = bal.events.filter(ev => ev.type === 'fps_drop' && inDrop(ev));
+  const strictFps = strict.events.filter(ev => ev.type === 'fps_drop' && inDrop(ev));
+  assert(balFps.length === 1, 'balanced expected 1 fps_drop, got ' + balFps.length);
+  assert(strictFps.length <= 1, 'strict fragmented the noisy drop into ' + strictFps.length + ' fps_drop events');
+  assert(strict.events.length <= bal.events.length, 'strict produced more events than balanced (' +
+    strict.events.length + ' > ' + bal.events.length + ')');
+});
+
 test('timestamp jitter and short NaN holes are handled deterministically', () => {
   const drop = (t) => t >= 9000 && t < 10500;
   const base = makeSeries(400, 50, [
