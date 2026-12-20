@@ -5,13 +5,14 @@ const win = @import("win.zig");
 const format = @import("format.zig");
 const games = @import("games.zig");
 
-pub const Error = error{ NotFound, InvalidInput, InvalidConfig, Io, OutOfMemory, NotImplemented };
+pub const Error = error{ NotFound, InvalidInput, InvalidConfig, Io, OutOfMemory, NotImplemented, AlreadyActive };
 
 const poll_interval_ms: u32 = 500;
 const stop_check_slice_ms: u32 = 25;
 
 const ActiveRecording = struct {
-    game_id: []u8,
+    /// Null for ad-hoc manual recordings (not tied to a tracked game entry).
+    game_id: ?[]u8,
     label: []u8,
     exe: []u8,
     event_name: []u8,
@@ -20,6 +21,10 @@ const ActiveRecording = struct {
     pid: u32,
     started_at: []u8,
     stopping: bool = false,
+    /// True once the watched process was seen running during this recording. Manual
+    /// starts for a process that is not running yet wait for it to appear instead of
+    /// immediately stopping on the first poll.
+    seen_running: bool = false,
 };
 
 const PrevRunning = struct {
@@ -38,6 +43,7 @@ pub const Supervisor = struct {
     upload_url: []const u8,
 
     mutex: std.Thread.Mutex = .{},
+    shutdown_mutex: std.Thread.Mutex = .{},
     game_list: games.GameList,
     active: ?ActiveRecording = null,
     last_error: ?[]u8 = null,
@@ -45,6 +51,8 @@ pub const Supervisor = struct {
     last_finished_at: ?[]u8 = null,
     stop_flag: bool = false,
     started: bool = false,
+    shutdown_done: bool = false,
+    thread: ?std.Thread = null,
     seq: u64 = 0,
     prev: std.ArrayList(PrevRunning),
     suppressed: std.ArrayList([]u8),
@@ -110,7 +118,9 @@ pub fn start(self: *Supervisor) void {
         self.mutex.unlock();
         return;
     };
-    t.detach();
+    self.mutex.lock();
+    self.thread = t;
+    self.mutex.unlock();
 }
 
 pub fn stop(self: *Supervisor) void {
@@ -121,6 +131,52 @@ pub fn stop(self: *Supervisor) void {
         a.stopping = true;
         _ = win.signalEvent(a.event_handle);
     }
+}
+
+/// Bounded, idempotent graceful shutdown used by `pols serve`: signal the active
+/// recording's stop event, stop the polling thread, and wait up to timeout_ms for the
+/// recorder child to finalize (and upload while the HTTP listener is still serving).
+pub fn shutdownGraceful(self: *Supervisor, timeout_ms: u32) void {
+    self.shutdown_mutex.lock();
+    defer self.shutdown_mutex.unlock();
+
+    self.mutex.lock();
+    if (self.shutdown_done) {
+        self.mutex.unlock();
+        return;
+    }
+    self.stop_flag = true;
+    if (self.active) |*a| {
+        a.stopping = true;
+        _ = win.signalEvent(a.event_handle);
+    }
+    const t = self.thread;
+    self.thread = null;
+    self.mutex.unlock();
+
+    // Joining the polling thread first removes the only other reaper of the active
+    // process handle, so waiting on it below is race-free. Stopping the poller does
+    // not affect the recorder child or its upload.
+    if (t) |th| th.join();
+
+    self.mutex.lock();
+    const proc: ?win.HANDLE = if (self.active) |a| a.process_handle else null;
+    self.mutex.unlock();
+
+    if (proc) |ph| {
+        const step_ms: u32 = stop_check_slice_ms;
+        const max_steps: u64 = (@as(u64, timeout_ms) + step_ms - 1) / step_ms;
+        var steps: u64 = 0;
+        while (steps < max_steps) : (steps += 1) {
+            if (win.processExited(ph)) break;
+            win.sleepMs(step_ms);
+        }
+    }
+
+    self.mutex.lock();
+    updateActiveLocked(self);
+    self.shutdown_done = true;
+    self.mutex.unlock();
 }
 
 // ---------------------------------------------------------------------------
@@ -208,9 +264,12 @@ fn updateActiveLocked(self: *Supervisor) void {
     var active_ptr: ?*ActiveRecording = if (self.active != null) &self.active.? else null;
     const a = active_ptr orelse return;
 
-    // If the watched game disappeared, signal the child so it finalizes/uploads even
-    // if its own --watch poll lags behind.
-    if (!a.stopping and !win.processRunning(a.exe)) {
+    // If the watched game disappeared (after having been observed running), signal the
+    // child so it finalizes/uploads even if its own --watch poll lags behind. Manual
+    // starts for a not-yet-running exe wait for it to appear instead of stopping here.
+    if (!a.seen_running) {
+        if (win.processRunning(a.exe)) a.seen_running = true;
+    } else if (!a.stopping and !win.processRunning(a.exe)) {
         a.stopping = true;
         _ = win.signalEvent(a.event_handle);
     }
@@ -231,7 +290,13 @@ fn updateActiveLocked(self: *Supervisor) void {
     }
 }
 
-fn createActiveLocked(self: *Supervisor, g: *const games.Game) StartFail!ActiveRecording {
+fn createActiveLocked(
+    self: *Supervisor,
+    game_id: ?[]const u8,
+    label_in: []const u8,
+    exe_in: []const u8,
+    seen_running: bool,
+) StartFail!ActiveRecording {
     const ia = self.internal_alloc;
     const exe_path = win.selfExePath(ia) orelse return error.NoExe;
     defer ia.free(exe_path);
@@ -243,11 +308,11 @@ fn createActiveLocked(self: *Supervisor, g: *const games.Game) StartFail!ActiveR
     const ev = win.createNamedEvent(event_name) orelse return error.CreateEvent;
     errdefer win.closeHandle(ev);
 
-    const gid = try ia.dupe(u8, g.id);
-    errdefer ia.free(gid);
-    const label = try ia.dupe(u8, g.label);
+    const gid: ?[]u8 = if (game_id) |gid_in| try ia.dupe(u8, gid_in) else null;
+    errdefer if (gid) |g| ia.free(g);
+    const label = try ia.dupe(u8, label_in);
     errdefer ia.free(label);
-    const exe = try ia.dupe(u8, g.exe);
+    const exe = try ia.dupe(u8, exe_in);
     errdefer ia.free(exe);
     const started = nowRfc3339(ia) orelse return error.OutOfMemory;
     errdefer ia.free(started);
@@ -255,9 +320,9 @@ fn createActiveLocked(self: *Supervisor, g: *const games.Game) StartFail!ActiveR
     const argv = [_][]const u8{
         "record",
         "--label",
-        g.label,
+        label_in,
         "--watch",
-        g.exe,
+        exe_in,
         "--upload",
         self.upload_url,
         "--stop-event",
@@ -275,11 +340,13 @@ fn createActiveLocked(self: *Supervisor, g: *const games.Game) StartFail!ActiveR
         .pid = proc.pid,
         .started_at = started,
         .stopping = false,
+        .seen_running = seen_running,
     };
 }
 
 fn startRecordingLocked(self: *Supervisor, g: *const games.Game) void {
-    const active = createActiveLocked(self, g) catch |e| {
+    // Auto-start is triggered by a launch edge, so the game is already running.
+    const active = createActiveLocked(self, g.id, g.label, g.exe, true) catch |e| {
         const msg: []const u8 = switch (e) {
             error.NoExe => "failed to locate pols executable",
             error.EventName => "failed to create stop event name",
@@ -300,7 +367,7 @@ fn startRecordingLocked(self: *Supervisor, g: *const games.Game) void {
 
 fn freeActiveLocked(self: *Supervisor, a: *ActiveRecording) void {
     const ia = self.internal_alloc;
-    ia.free(a.game_id);
+    if (a.game_id) |gid| ia.free(gid);
     ia.free(a.label);
     ia.free(a.exe);
     ia.free(a.event_name);
@@ -349,6 +416,19 @@ fn addSuppressionLocked(self: *Supervisor, exe: []const u8) void {
     self.suppressed.append(key) catch {
         self.internal_alloc.free(key);
     };
+}
+
+/// Manual record-now clears any stale stop-suppression for the exe.
+fn clearSuppressionLocked(self: *Supervisor, exe: []const u8) void {
+    var i: usize = 0;
+    while (i < self.suppressed.items.len) {
+        if (std.ascii.eqlIgnoreCase(self.suppressed.items[i], exe)) {
+            const key = self.suppressed.orderedRemove(i);
+            self.internal_alloc.free(key);
+        } else {
+            i += 1;
+        }
+    }
 }
 
 fn cleanupSuppressionLocked(self: *Supervisor) void {
@@ -446,7 +526,11 @@ fn writeStatusLocked(self: *Supervisor, w: anytype) !void {
     try w.writeByte('"');
     if (self.active) |a| {
         try w.writeAll(",\"gameId\":");
-        try format.writeJsonString(w, a.game_id);
+        if (a.game_id) |gid| {
+            try format.writeJsonString(w, gid);
+        } else {
+            try w.writeAll("null");
+        }
         try w.writeAll(",\"label\":");
         try format.writeJsonString(w, a.label);
         try w.writeAll(",\"exe\":");
@@ -620,6 +704,117 @@ pub fn stopRecordingJson(self: *Supervisor, allocator: std.mem.Allocator) ![]u8 
     return writeStatusAllocLocked(self, allocator);
 }
 
+fn truncateUtf8(s: []const u8, max: usize) []const u8 {
+    if (s.len <= max) return s;
+    var n = max;
+    while (n > 0 and (s[n] & 0xC0) == 0x80) n -= 1;
+    return s[0..n];
+}
+
+/// Same rules as manual add (games.normalizeLabel): strip control characters, trim,
+/// length-limit, and default an empty label to the exe stem.
+fn normalizeAdhocLabel(allocator: std.mem.Allocator, raw: []const u8, exe: []const u8) Error![]const u8 {
+    var filtered = std.ArrayList(u8).init(allocator);
+    defer filtered.deinit();
+    for (raw) |c| {
+        if (c < 0x20 or c == 0x7f) continue;
+        filtered.append(c) catch return error.OutOfMemory;
+    }
+    var label = std.mem.trim(u8, filtered.items, " \t\r\n");
+    if (label.len > games.max_label_len) label = truncateUtf8(label, games.max_label_len);
+    label = std.mem.trim(u8, label, " \t\r\n");
+    if (label.len == 0) {
+        var stem = exe;
+        if (stem.len >= 4 and std.ascii.eqlIgnoreCase(stem[stem.len - 4 ..], ".exe")) {
+            stem = stem[0 .. stem.len - 4];
+        }
+        if (stem.len > games.max_label_len) stem = truncateUtf8(stem, games.max_label_len);
+        if (stem.len == 0) stem = "Game";
+        return allocator.dupe(u8, stem) catch error.OutOfMemory;
+    }
+    return allocator.dupe(u8, label) catch error.OutOfMemory;
+}
+
+/// POST /api/recording/start: `{"gameId":"<id>"}` for a tracked game or
+/// `{"label":"...","exe":"Game.exe"}` for an ad-hoc recording.
+pub fn startRecordingJson(self: *Supervisor, allocator: std.mem.Allocator, body: []const u8) ![]u8 {
+    const ia = self.internal_alloc;
+    var arena = std.heap.ArenaAllocator.init(ia);
+    defer arena.deinit();
+    const ta = arena.allocator();
+
+    const parsed = std.json.parseFromSlice(std.json.Value, ta, body, .{ .duplicate_field_behavior = .use_last }) catch return error.InvalidInput;
+    const obj = switch (parsed.value) {
+        .object => |o| o,
+        else => return error.InvalidInput,
+    };
+
+    var game_id: ?[]const u8 = null;
+    if (obj.get("gameId")) |v| {
+        switch (v) {
+            .string => |s| {
+                if (s.len == 0) return error.InvalidInput;
+                game_id = s;
+            },
+            else => return error.InvalidInput,
+        }
+    }
+
+    var adhoc_label: []const u8 = "";
+    var adhoc_exe: []const u8 = "";
+    if (game_id == null) {
+        const exe_val = obj.get("exe") orelse return error.InvalidInput;
+        const exe_raw = switch (exe_val) {
+            .string => |s| s,
+            else => return error.InvalidInput,
+        };
+        if (exe_raw.len == 0) return error.InvalidInput;
+        var raw_label: []const u8 = "";
+        if (obj.get("label")) |v| {
+            switch (v) {
+                .string => |s| raw_label = s,
+                .null => {},
+                else => return error.InvalidInput,
+            }
+        }
+        adhoc_exe = games.normalizeExe(ta, exe_raw) catch |e| return mapGamesError(e);
+        adhoc_label = normalizeAdhocLabel(ta, raw_label, adhoc_exe) catch |e| return e;
+    }
+
+    self.mutex.lock();
+    defer self.mutex.unlock();
+    if (self.active != null) return error.AlreadyActive;
+
+    var id_arg: ?[]const u8 = null;
+    var label_arg: []const u8 = adhoc_label;
+    var exe_arg: []const u8 = adhoc_exe;
+    if (game_id) |gid| {
+        const g = games.findGame(&self.game_list, gid) orelse return error.NotFound;
+        id_arg = g.id;
+        label_arg = g.label;
+        exe_arg = g.exe;
+    }
+
+    clearSuppressionLocked(self, exe_arg);
+    const active = createActiveLocked(self, id_arg, label_arg, exe_arg, win.processRunning(exe_arg)) catch |e| {
+        const msg: []const u8 = switch (e) {
+            error.NoExe => "failed to locate pols executable",
+            error.EventName => "failed to create stop event name",
+            error.CreateEvent => "failed to create stop event",
+            error.Spawn => "failed to start recorder",
+            error.OutOfMemory => "out of memory",
+        };
+        setLastErrorLocked(self, msg);
+        return error.Io;
+    };
+    if (self.last_error) |old| {
+        ia.free(old);
+        self.last_error = null;
+    }
+    self.active = active;
+    return writeStatusAllocLocked(self, allocator);
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -660,4 +855,141 @@ test "delete unknown id" {
     defer arena.deinit();
     const sup = try create(arena.allocator(), "testdata", "testdata\\runs", "http://127.0.0.1:1/api/runs");
     try std.testing.expectError(error.NotFound, deleteGameJson(sup, arena.allocator(), "nope"));
+}
+
+test "manual start validation, unknown game id and idle stop no-op" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sup = try create(arena.allocator(), "testdata", "testdata\\runs", "http://127.0.0.1:1/api/runs");
+    const a = arena.allocator();
+
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "not json"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "[]"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"gameId\":123}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"gameId\":\"\"}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"exe\":123}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"exe\":\"\"}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"exe\":\"notexe.txt\"}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"exe\":\"../Game.exe\"}"));
+    try std.testing.expectError(error.InvalidInput, startRecordingJson(sup, a, "{\"label\":123,\"exe\":\"Game.exe\"}"));
+    try std.testing.expectError(error.NotFound, startRecordingJson(sup, a, "{\"gameId\":\"unknown-game\"}"));
+
+    const st = try statusJson(sup, a);
+    try std.testing.expect(std.mem.indexOf(u8, st, "\"state\":\"idle\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, st, "\"active\":false") != null);
+}
+
+test "manual start rejects already active and status supports ad-hoc gameId null" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sup = try create(arena.allocator(), "testdata", "testdata\\runs", "http://127.0.0.1:1/api/runs");
+    const a = arena.allocator();
+    const ia = sup.internal_alloc;
+
+    const added = try games.addGame(ia, &sup.game_list, "Tracked", "Tracked.exe", "manual");
+    try std.testing.expect(added);
+    const gid = sup.game_list.games.items[0].id;
+
+    const ev_name = try std.fmt.allocPrint(std.testing.allocator, "Local\\PolsTestActive-{d}-{d}", .{ win.currentProcessId(), @as(u32, @truncate(@intFromPtr(sup))) });
+    defer std.testing.allocator.free(ev_name);
+    const ev = win.createNamedEvent(ev_name) orelse return error.TestUnexpectedResult;
+
+    sup.mutex.lock();
+    sup.active = .{
+        .game_id = null,
+        .label = try ia.dupe(u8, "Ad Hoc"),
+        .exe = try ia.dupe(u8, "AdHoc.exe"),
+        .event_name = try ia.dupe(u8, ev_name),
+        .event_handle = ev,
+        .process_handle = ev,
+        .pid = 4242,
+        .started_at = try ia.dupe(u8, "2026-01-01T00:00:00Z"),
+        .stopping = false,
+        .seen_running = false,
+    };
+    sup.mutex.unlock();
+    defer {
+        sup.mutex.lock();
+        if (sup.active) |*act| {
+            if (act.game_id) |g| ia.free(g);
+            ia.free(act.label);
+            ia.free(act.exe);
+            ia.free(act.event_name);
+            ia.free(act.started_at);
+            sup.active = null;
+        }
+        sup.mutex.unlock();
+        win.closeHandle(ev);
+    }
+
+    const st = try statusJson(sup, a);
+    try std.testing.expectEqualStrings(
+        "{\"active\":true,\"state\":\"recording\",\"gameId\":null,\"label\":\"Ad Hoc\",\"exe\":\"AdHoc.exe\",\"pid\":4242,\"startedAt\":\"2026-01-01T00:00:00Z\",\"lastError\":null,\"lastExitCode\":null,\"lastFinishedAt\":null}\n",
+        st,
+    );
+    try std.testing.expectError(error.AlreadyActive, startRecordingJson(sup, a, "{\"exe\":\"Other.exe\"}"));
+    var gid_body_buf: [256]u8 = undefined;
+    const gid_body = try std.fmt.bufPrint(&gid_body_buf, "{{\"gameId\":\"{s}\"}}", .{gid});
+    try std.testing.expectError(error.AlreadyActive, startRecordingJson(sup, a, gid_body));
+
+    const stopped = try stopRecordingJson(sup, a);
+    try std.testing.expect(std.mem.indexOf(u8, stopped, "\"state\":\"stopping\"") != null);
+    try std.testing.expect(win.eventSignaled(ev));
+}
+
+test "graceful shutdown idle is bounded and idempotent" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sup = try create(arena.allocator(), "testdata", "testdata\\runs", "http://127.0.0.1:1/api/runs");
+    stop(sup);
+    shutdownGraceful(sup, 50);
+    shutdownGraceful(sup, 50);
+    const st = try statusJson(sup, arena.allocator());
+    try std.testing.expect(std.mem.indexOf(u8, st, "\"state\":\"idle\"") != null);
+}
+
+test "graceful shutdown signals stop event and reaps exited child" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sup = try create(arena.allocator(), "testdata", "testdata\\runs", "http://127.0.0.1:1/api/runs");
+    const ia = sup.internal_alloc;
+
+    const sysroot_owned: ?[]u8 = win.getEnvUtf8(ia, "SystemRoot");
+    const sysroot: []const u8 = sysroot_owned orelse "C:\\Windows";
+    const ping_path = std.fmt.allocPrint(ia, "{s}\\System32\\ping.exe", .{sysroot}) catch return error.SkipZigTest;
+    if (!win.pathExistsW(ping_path)) return error.SkipZigTest;
+    const proc = win.spawnHiddenProcess(ia, ping_path, &.{ "-n", "1", "127.0.0.1" }) orelse return error.SkipZigTest;
+
+    const ev_name = std.fmt.allocPrint(std.testing.allocator, "Local\\PolsTestShutdown-{d}-{d}", .{ win.currentProcessId(), @as(u32, @truncate(@intFromPtr(sup))) }) catch return error.SkipZigTest;
+    defer std.testing.allocator.free(ev_name);
+    const ev = win.createNamedEvent(ev_name) orelse return error.SkipZigTest;
+    const observer = win.createNamedEvent(ev_name) orelse {
+        win.closeHandle(ev);
+        return error.SkipZigTest;
+    };
+    defer win.closeHandle(observer);
+
+    sup.mutex.lock();
+    sup.active = .{
+        .game_id = null,
+        .label = try ia.dupe(u8, "Ping"),
+        .exe = try ia.dupe(u8, "Ping.exe"),
+        .event_name = try ia.dupe(u8, ev_name),
+        .event_handle = ev,
+        .process_handle = proc.process,
+        .pid = proc.pid,
+        .started_at = try ia.dupe(u8, "2026-01-01T00:00:00Z"),
+        .stopping = false,
+        .seen_running = true,
+    };
+    sup.mutex.unlock();
+
+    shutdownGraceful(sup, 5000);
+    try std.testing.expect(win.eventSignaled(observer));
+    try std.testing.expect(sup.active == null);
+    try std.testing.expectEqual(@as(?u32, 0), sup.last_exit_code);
+    try std.testing.expect(sup.last_finished_at != null);
+
+    shutdownGraceful(sup, 100);
 }

@@ -25,7 +25,7 @@ $outTmp = Join-Path $bin 'pols.build.exe'
 $outFinal = Join-Path $bin 'pols.exe'
 Push-Location $root
 try {
-  & $zig build-exe (Join-Path $src 'main.zig') -O ReleaseSmall -fstrip "-femit-bin=$outTmp" -lwinhttp -lwinmm -luser32 -lpowrprof
+  & $zig build-exe (Join-Path $src 'main.zig') -O ReleaseSmall -fstrip "-femit-bin=$outTmp" -lwinhttp -lwinmm -luser32 -lpowrprof -lshell32 -ladvapi32
   if ($LASTEXITCODE -ne 0) { throw 'zig build failed' }
 } finally {
   Pop-Location

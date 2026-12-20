@@ -192,6 +192,19 @@ extern "winhttp" fn WinHttpQueryDataAvailable(hRequest: HINTERNET, lpdwNumberOfB
 extern "winhttp" fn WinHttpReadData(hRequest: HINTERNET, lpBuffer: *anyopaque, dwNumberOfBytesToRead: u32, lpdwNumberOfBytesRead: *u32) callconv(.winapi) BOOL;
 extern "winhttp" fn WinHttpCloseHandle(hInternet: HINTERNET) callconv(.winapi) BOOL;
 
+extern "kernel32" fn GetConsoleWindow() callconv(.winapi) ?HANDLE;
+extern "kernel32" fn SetEnvironmentVariableW(lpName: [*:0]const u16, lpValue: ?[*:0]const u16) callconv(.winapi) BOOL;
+extern "user32" fn ShowWindow(hWnd: ?HANDLE, nCmdShow: c_int) callconv(.winapi) BOOL;
+
+extern "advapi32" fn RegOpenKeyExW(hKey: HKEY, lpSubKey: [*:0]const u16, ulOptions: u32, samDesired: u32, phkResult: *HKEY) callconv(.winapi) i32;
+extern "advapi32" fn RegCreateKeyExW(hKey: HKEY, lpSubKey: [*:0]const u16, Reserved: u32, lpClass: ?[*:0]u16, dwOptions: u32, samDesired: u32, lpSecurityAttributes: ?*anyopaque, phkResult: *HKEY, lpdwDisposition: ?*u32) callconv(.winapi) i32;
+extern "advapi32" fn RegQueryValueExW(hKey: HKEY, lpValueName: [*:0]const u16, lpReserved: ?*u32, lpType: ?*u32, lpData: ?*anyopaque, lpcbData: ?*u32) callconv(.winapi) i32;
+extern "advapi32" fn RegSetValueExW(hKey: HKEY, lpValueName: [*:0]const u16, Reserved: u32, dwType: u32, lpData: ?*const anyopaque, cbData: u32) callconv(.winapi) i32;
+extern "advapi32" fn RegDeleteValueW(hKey: HKEY, lpValueName: [*:0]const u16) callconv(.winapi) i32;
+extern "advapi32" fn RegDeleteKeyW(hKey: HKEY, lpSubKey: [*:0]const u16) callconv(.winapi) i32;
+extern "advapi32" fn RegEnumKeyExW(hKey: HKEY, dwIndex: u32, lpName: [*]u16, lpcchName: *u32, lpReserved: ?*u32, lpClass: ?[*]u16, lpcchClass: ?*u32, lpftLastWriteTime: ?*FILETIME) callconv(.winapi) i32;
+extern "advapi32" fn RegCloseKey(hKey: HKEY) callconv(.winapi) i32;
+
 pub fn getStdOut() std.fs.File {
     return std.io.getStdOut();
 }
@@ -611,6 +624,156 @@ pub fn selfExePath(allocator: std.mem.Allocator) ?[]u8 {
     return std.unicode.utf16LeToUtf8Alloc(allocator, buf[0..n]) catch null;
 }
 
+/// Hide the console window of this process (used by `serve --hidden`). No-op without a console.
+pub fn hideConsoleWindow() void {
+    const SW_HIDE: c_int = 0;
+    if (GetConsoleWindow()) |h| _ = ShowWindow(h, SW_HIDE);
+}
+
+/// Set (or with `null`, remove) a process environment variable.
+pub fn setEnvUtf8(comptime name: []const u8, value: ?[]const u8) bool {
+    const wname = std.unicode.utf8ToUtf16LeStringLiteral(name);
+    const wval: ?[:0]u16 = if (value) |v| (std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, v) catch return false) else null;
+    defer if (wval) |w| std.heap.page_allocator.free(w);
+    return SetEnvironmentVariableW(wname.ptr, if (wval) |w| w.ptr else null) != 0;
+}
+
+// ---------------------------------------------------------------------------
+// Registry (advapi32). Paths are UTF-8 relative to the root key; values are REG_SZ.
+// ---------------------------------------------------------------------------
+pub const HKEY = *anyopaque;
+
+fn predefinedKey(comptime raw: u32) HKEY {
+    // Predefined roots are sign-extended 32-bit values (e.g. 0xFFFFFFFF80000001 on x64).
+    const signed: i32 = @bitCast(raw);
+    return @ptrFromInt(@as(usize, @bitCast(@as(isize, signed))));
+}
+
+pub const HKEY_LOCAL_MACHINE: HKEY = predefinedKey(0x80000002);
+pub const HKEY_CURRENT_USER: HKEY = predefinedKey(0x80000001);
+
+pub const KEY_QUERY_VALUE: u32 = 0x0001;
+pub const KEY_SET_VALUE: u32 = 0x0002;
+pub const KEY_CREATE_SUB_KEY: u32 = 0x0004;
+pub const KEY_ENUMERATE_SUB_KEYS: u32 = 0x0008;
+pub const KEY_READ: u32 = 0x20019;
+pub const KEY_WRITE: u32 = 0x20006;
+pub const KEY_ALL_ACCESS: u32 = 0xF003F;
+
+const REG_SZ: u32 = 1;
+const REG_EXPAND_SZ: u32 = 2;
+const ERROR_FILE_NOT_FOUND: i32 = 2;
+const ERROR_PATH_NOT_FOUND: i32 = 3;
+const ERROR_NO_MORE_ITEMS: i32 = 259;
+
+/// `NotFound` for a missing key/value, `Io` for any other registry or conversion failure.
+pub const RegError = error{ NotFound, Io, OutOfMemory };
+
+fn regStatus(status: i32) RegError!void {
+    return switch (status) {
+        0 => {},
+        ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND => error.NotFound,
+        else => error.Io,
+    };
+}
+
+fn regToWide(allocator: std.mem.Allocator, s: []const u8) RegError![:0]u16 {
+    return std.unicode.utf8ToUtf16LeAllocZ(allocator, s) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.Io,
+    };
+}
+
+pub fn regOpenKey(root: HKEY, subkey: []const u8, access: u32) RegError!HKEY {
+    const w = try regToWide(std.heap.page_allocator, subkey);
+    defer std.heap.page_allocator.free(w);
+    var out: HKEY = undefined;
+    try regStatus(RegOpenKeyExW(root, w.ptr, 0, access, &out));
+    return out;
+}
+
+/// Opens the key, creating it (and missing parents) when absent.
+pub fn regCreateKey(root: HKEY, subkey: []const u8, access: u32) RegError!HKEY {
+    const w = try regToWide(std.heap.page_allocator, subkey);
+    defer std.heap.page_allocator.free(w);
+    var out: HKEY = undefined;
+    try regStatus(RegCreateKeyExW(root, w.ptr, 0, null, 0, access, null, &out, null));
+    return out;
+}
+
+pub fn regCloseKey(key: HKEY) void {
+    _ = RegCloseKey(key);
+}
+
+/// Reads a REG_SZ / REG_EXPAND_SZ value as UTF-8. Caller frees the result.
+pub fn regQueryString(allocator: std.mem.Allocator, key: HKEY, name: []const u8) RegError![]u8 {
+    const wname = try regToWide(std.heap.page_allocator, name);
+    defer std.heap.page_allocator.free(wname);
+    var kind: u32 = 0;
+    var size: u32 = 0;
+    try regStatus(RegQueryValueExW(key, wname.ptr, null, &kind, null, &size));
+    if (kind != REG_SZ and kind != REG_EXPAND_SZ) return error.Io;
+    const units: usize = (@as(usize, size) + 1) / 2 + 1;
+    const buf = allocator.alloc(u16, units) catch return error.OutOfMemory;
+    defer allocator.free(buf);
+    var bytes: u32 = @intCast(units * 2);
+    try regStatus(RegQueryValueExW(key, wname.ptr, null, &kind, @ptrCast(buf.ptr), &bytes));
+    const count = @min(@as(usize, bytes) / 2, buf.len);
+    return std.unicode.utf16LeToUtf8Alloc(allocator, std.mem.sliceTo(buf[0..count], 0)) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => error.Io,
+    };
+}
+
+/// Writes a REG_SZ value from UTF-8.
+pub fn regSetString(key: HKEY, name: []const u8, value: []const u8) RegError!void {
+    const wname = try regToWide(std.heap.page_allocator, name);
+    defer std.heap.page_allocator.free(wname);
+    const wval = try regToWide(std.heap.page_allocator, value);
+    defer std.heap.page_allocator.free(wval);
+    const bytes: u32 = @intCast((wval.len + 1) * 2);
+    try regStatus(RegSetValueExW(key, wname.ptr, 0, REG_SZ, @ptrCast(wval.ptr), bytes));
+}
+
+pub fn regDeleteValue(key: HKEY, name: []const u8) RegError!void {
+    const wname = try regToWide(std.heap.page_allocator, name);
+    defer std.heap.page_allocator.free(wname);
+    try regStatus(RegDeleteValueW(key, wname.ptr));
+}
+
+/// Deletes a key that has no subkeys. `root` is the parent key (or a predefined root).
+pub fn regDeleteKey(root: HKEY, subkey: []const u8) RegError!void {
+    const w = try regToWide(std.heap.page_allocator, subkey);
+    defer std.heap.page_allocator.free(w);
+    try regStatus(RegDeleteKeyW(root, w.ptr));
+}
+
+/// Names of the immediate subkeys of an open key, in registry order. Caller frees each name and the slice.
+pub fn regSubkeyNames(allocator: std.mem.Allocator, key: HKEY) RegError![][]u8 {
+    var names = std.ArrayList([]u8).init(allocator);
+    errdefer {
+        for (names.items) |n| allocator.free(n);
+        names.deinit();
+    }
+    var index: u32 = 0;
+    while (true) : (index += 1) {
+        var name_buf: [256]u16 = undefined;
+        var name_len: u32 = name_buf.len;
+        const status = RegEnumKeyExW(key, index, &name_buf, &name_len, null, null, null, null);
+        if (status == ERROR_NO_MORE_ITEMS) break;
+        try regStatus(status);
+        const name = std.unicode.utf16LeToUtf8Alloc(allocator, name_buf[0..@min(name_len, name_buf.len)]) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return error.Io,
+        };
+        names.append(name) catch {
+            allocator.free(name);
+            return error.OutOfMemory;
+        };
+    }
+    return names.toOwnedSlice();
+}
+
 // ---------------------------------------------------------------------------
 // WinHTTP upload
 // ---------------------------------------------------------------------------
@@ -720,4 +883,35 @@ pub fn httpUpload(allocator: std.mem.Allocator, url: []const u8, filename: []con
     const ok = status >= 200 and status < 300;
     if (!ok) print("upload: HTTP {d}\n", .{status});
     return ok;
+}
+
+test "registry helpers round-trip on a unique HKCU test key" {
+    const alloc = std.testing.allocator;
+    var sub_buf: [96]u8 = undefined;
+    const sub = try std.fmt.bufPrint(&sub_buf, "Software\\PolsWinTest-{d}", .{currentProcessId()});
+    defer regDeleteKey(HKEY_CURRENT_USER, sub) catch {};
+    const key = try regCreateKey(HKEY_CURRENT_USER, sub, KEY_ALL_ACCESS);
+    defer regCloseKey(key);
+
+    try regSetString(key, "Name", "Pols \u{00e9} \u{2713}");
+    const got = try regQueryString(alloc, key, "Name");
+    defer alloc.free(got);
+    try std.testing.expectEqualStrings("Pols \u{00e9} \u{2713}", got);
+    try std.testing.expectError(error.NotFound, regQueryString(alloc, key, "Missing"));
+
+    const child_a = try regCreateKey(key, "ChildA", KEY_ALL_ACCESS);
+    regCloseKey(child_a);
+    const child_b = try regCreateKey(key, "ChildB", KEY_ALL_ACCESS);
+    regCloseKey(child_b);
+    const names = try regSubkeyNames(alloc, key);
+    defer {
+        for (names) |n| alloc.free(n);
+        alloc.free(names);
+    }
+    try std.testing.expectEqual(@as(usize, 2), names.len);
+
+    try regDeleteKey(key, "ChildA");
+    try regDeleteKey(key, "ChildB");
+    try regDeleteValue(key, "Name");
+    try std.testing.expectError(error.NotFound, regDeleteValue(key, "Name"));
 }

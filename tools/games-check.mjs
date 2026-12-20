@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,7 +27,7 @@ function assert(cond, msg) { if (!cond) throw new Error(msg); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------
-// Fixtures: temp data dir, fake Steam/Epic roots, fake game executables
+// Fixtures: temp data dir, fake launcher roots/registry, fake game executables
 // ---------------------------------------------------------------------------
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pols-games-check-'));
 const dataDir = path.join(tmpRoot, 'hub-data');
@@ -36,6 +36,31 @@ const epicManifestsDir = path.join(tmpRoot, 'epic-manifests');
 const epicInstallDir = path.join(tmpRoot, 'epic-install');
 const fakeGamesDir = path.join(tmpRoot, 'fake-games');
 const fwd = p => p.replace(/\\/g, '/');
+const registryRoot = `Software\\Pols\\GamesCheck-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+const testRegKeys = {
+  autostart: `${registryRoot}\\Autostart`,
+  gog: `${registryRoot}\\GOG`,
+  ea: `${registryRoot}\\EA`,
+  ubisoft: `${registryRoot}\\Ubisoft`,
+};
+const hkcuKey = key => `HKCU\\${key}`;
+
+function reg(args) {
+  return spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true });
+}
+
+function regAdd(key, name, value) {
+  const r = reg(['add', hkcuKey(key), '/v', name, '/t', 'REG_SZ', '/d', String(value), '/f']);
+  assert(r.status === 0, `reg add failed for ${hkcuKey(key)}\\${name}: ${r.stderr || r.stdout}`);
+}
+
+function cleanupTestRegistryKeys() {
+  for (const key of [registryRoot]) {
+    try { reg(['delete', hkcuKey(key), '/f']); } catch {}
+  }
+}
+cleanupTestRegistryKeys();
+process.once('exit', cleanupTestRegistryKeys);
 
 const steamExe = path.join(steamRoot, 'steamapps', 'common', 'Test Game', 'TestGame.exe');
 fs.mkdirSync(path.dirname(steamExe), { recursive: true });
@@ -83,7 +108,11 @@ if (!fs.existsSync(pingSrc)) {
 }
 fs.mkdirSync(fakeGamesDir, { recursive: true });
 const fakeExes = {};
-for (const name of ['PolsTestGame.exe', 'PolsStopGame.exe', 'PolsDisabled.exe', 'PolsUntracked.exe']) {
+for (const name of [
+  'PolsTestGame.exe', 'PolsStopGame.exe', 'PolsDisabled.exe', 'PolsUntracked.exe',
+  'PolsManual.exe', 'PolsAdHoc.exe', 'PolsShutdown.exe', 'GogTest.exe',
+  'EATest.exe', 'UbisoftTest.exe',
+]) {
   const dest = path.join(fakeGamesDir, name);
   fs.copyFileSync(pingSrc, dest);
   fakeExes[name] = dest;
@@ -91,8 +120,13 @@ for (const name of ['PolsTestGame.exe', 'PolsStopGame.exe', 'PolsDisabled.exe', 
 
 const testEnv = {
   ...process.env,
+  POLS_NO_TRAY: '1',
   POLS_STEAM_DIR: steamRoot,
   POLS_EPIC_MANIFESTS_DIR: epicManifestsDir,
+  POLS_AUTOSTART_REG_KEY: testRegKeys.autostart,
+  POLS_GOG_REG_KEY: testRegKeys.gog,
+  POLS_EA_REG_KEY: testRegKeys.ea,
+  POLS_UBISOFT_REG_KEY: testRegKeys.ubisoft,
 };
 
 // ---------------------------------------------------------------------------
@@ -191,6 +225,23 @@ function waitChildExit(child, timeoutMs = 2500) {
   });
 }
 
+function childExitsWithin(child, timeoutMs) {
+  if (!isAlive(child)) return Promise.resolve(true);
+  return new Promise(resolve => {
+    let done = false;
+    const finish = exited => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      child.removeListener('exit', onExit);
+      resolve(exited);
+    };
+    const onExit = () => finish(true);
+    const timer = setTimeout(() => finish(!isAlive(child)), timeoutMs);
+    child.once('exit', onExit);
+  });
+}
+
 async function killChild(child) {
   if (!child) return;
   if (isAlive(child)) {
@@ -198,6 +249,17 @@ async function killChild(child) {
   }
   await waitChildExit(child, 2500);
   fakeProcs.delete(child);
+}
+
+function pidIsAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; }
+  catch (e) { return e && e.code !== 'ESRCH'; }
+}
+
+function killPidTree(pid) {
+  if (!pidIsAlive(pid)) return;
+  try { spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { encoding: 'utf8', windowsHide: true }); } catch {}
 }
 
 function launchFake(exePath) {
@@ -208,14 +270,14 @@ function launchFake(exePath) {
   return child;
 }
 
-async function startHub({ dir = dataDir, listenAddr = null } = {}) {
+async function startHub({ dir = dataDir, listenAddr = null, args = [], env = testEnv } = {}) {
   const port = await freePort();
   const addr = listenAddr ? listenAddr(port) : `127.0.0.1:${port}`;
-  const child = spawn(exe, ['serve', '-addr', addr, '-data', dir], {
+  const child = spawn(exe, ['serve', '-addr', addr, '-data', dir, ...args], {
     cwd: root,
     windowsHide: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    env: testEnv,
+    env,
   });
   let out = '';
   let err = '';
@@ -324,11 +386,18 @@ test('UI routes: /games served with no-store, dashboard links to games, method g
     assert(g.text.includes('Auto-tracked games'), `GET ${gp} missing heading`);
     assert(g.text.includes('Scan installed games'), `GET ${gp} missing scan button`);
     assert(g.text.includes('Add game'), `GET ${gp} missing add game button`);
+    assert(g.text.includes('Start with Windows'), `GET ${gp} missing autostart control`);
+    assert(g.text.includes('/api/autostart') && g.text.includes("method: 'PUT'"), `GET ${gp} missing autostart API usage`);
+    assert(g.text.includes('Record now') && g.text.includes('/api/recording/start'), `GET ${gp} missing manual recording control/API`);
     assert(g.text.includes('Stop recording'), `GET ${gp} missing stop button`);
     assert(g.text.includes('placeholder="Game.exe"'), `GET ${gp} missing exe placeholder`);
     assert(g.text.includes('/api/recording'), `GET ${gp} missing recording API usage`);
     assert(g.text.includes('application/json'), `GET ${gp} missing JSON content-type usage`);
     assert(g.text.includes('escapeHtml'), `GET ${gp} missing HTML escaping helper`);
+    for (const source of ['Steam', 'Epic', 'GOG', 'EA', 'Ubisoft']) {
+      assert(g.text.includes(source), `GET ${gp} missing ${source} launcher copy/badge label`);
+    }
+    assert(g.text.includes('Xbox/Game Pass games can be added manually'), `GET ${gp} missing Xbox/Game Pass limitation copy`);
   }
 
   const badMethod = await httpReq(hub.port, 'POST', '/games', { headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -436,6 +505,39 @@ test('Manual games CRUD, validation, duplicates, games.json persistence across r
   assert(reloaded[0].id === g1.id && reloaded[0].label === 'My Game' && reloaded[0].enabled === false, `reloaded game: ${JSON.stringify(reloaded[0])}`);
 });
 
+test('Windows autostart API reads, writes and removes only its HKCU test value', async () => {
+  const hub = state.hub;
+  const getBefore = await httpReq(hub.port, 'GET', '/api/autostart');
+  assert(getBefore.status === 200 && getBefore.json && getBefore.json.enabled === false,
+    `initial autostart status: ${getBefore.status} ${getBefore.text}`);
+
+  const enabled = await jsonReq(hub.port, 'PUT', '/api/autostart', { enabled: true });
+  assert(enabled.status === 200 && enabled.json && enabled.json.enabled === true,
+    `enable autostart: ${enabled.status} ${enabled.text}`);
+  const expectedCommand = `"${path.resolve(exe)}" serve --hidden`;
+  assert(enabled.json.command === expectedCommand, `autostart command ${JSON.stringify(enabled.json.command)} != ${JSON.stringify(expectedCommand)}`);
+  const query = reg(['query', hkcuKey(testRegKeys.autostart), '/v', 'Pols Hub']);
+  assert(query.status === 0, `autostart registry value missing: ${query.stderr || query.stdout}`);
+  assert(query.stdout.includes(expectedCommand), `registry command missing quoted exe/hidden flag: ${query.stdout}`);
+
+  const getEnabled = await httpReq(hub.port, 'GET', '/api/autostart');
+  assert(getEnabled.status === 200 && getEnabled.json && getEnabled.json.enabled === true,
+    `GET enabled autostart: ${getEnabled.status} ${getEnabled.text}`);
+  const disabled = await jsonReq(hub.port, 'PUT', '/api/autostart', { enabled: false });
+  assert(disabled.status === 200 && disabled.json && disabled.json.enabled === false,
+    `disable autostart: ${disabled.status} ${disabled.text}`);
+  const getDisabled = await httpReq(hub.port, 'GET', '/api/autostart');
+  assert(getDisabled.status === 200 && getDisabled.json && getDisabled.json.enabled === false,
+    `GET disabled autostart: ${getDisabled.status} ${getDisabled.text}`);
+  const absent = reg(['query', hkcuKey(testRegKeys.autostart), '/v', 'Pols Hub']);
+  assert(absent.status !== 0 || !/Pols Hub/i.test(absent.stdout), `autostart registry value was not deleted: ${absent.stdout}`);
+
+  for (const body of [{}, { enabled: 'yes' }, { enabled: 1 }, [], 'invalid']) {
+    const r = await jsonReq(hub.port, 'PUT', '/api/autostart', body);
+    assert(r.status === 400, `invalid autostart ${JSON.stringify(body)} status ${r.status}: ${r.text}`);
+  }
+});
+
 test('Security guards: JSON Content-Type required for mutating routes; loopback-only control routes', async () => {
   const hub = state.hub;
   const id = state.firstGameId;
@@ -443,7 +545,10 @@ test('Security guards: JSON Content-Type required for mutating routes; loopback-
     ['POST', '/api/games', '{"label":"X","exe":"X.exe"}'],
     ['POST', '/api/games/scan', '{}'],
     ['PATCH', `/api/games/${encodeURIComponent(id)}`, '{"enabled":true}'],
+    ['POST', '/api/recording/start', '{"gameId":"x"}'],
     ['POST', '/api/recording/stop', '{}'],
+    ['PUT', '/api/autostart', '{"enabled":true}'],
+    ['POST', '/api/shutdown', '{}'],
   ];
   for (const [method, p, body] of reqs) {
     const noType = await httpReq(hub.port, method, p, { body });
@@ -458,7 +563,10 @@ test('Security guards: JSON Content-Type required for mutating routes; loopback-
     ['GET', `/api/games/${encodeURIComponent(id)}`],
     ['PUT', '/api/games/scan'],
     ['POST', '/api/recording'],
+    ['GET', '/api/recording/start'],
     ['GET', '/api/recording/stop'],
+    ['POST', '/api/autostart'],
+    ['GET', '/api/shutdown'],
     ['DELETE', '/api/games/scan'],
   ];
   for (const [method, p] of badMethods) {
@@ -502,6 +610,11 @@ test('Security guards: JSON Content-Type required for mutating routes; loopback-
     });
     assert(remotePost.status === 403 && remotePost.json && remotePost.json.error === 'local requests only',
       `non-loopback POST /api/recording/stop should be 403, got ${remotePost.status}: ${remotePost.text}`);
+    const remoteShutdown = await httpReq(loopHub.port, 'POST', '/api/shutdown', {
+      host: lanIp, headers: { 'Content-Type': 'application/json' }, body: '{}',
+    });
+    assert(remoteShutdown.status === 403 && remoteShutdown.json && remoteShutdown.json.error === 'local requests only',
+      `non-loopback POST /api/shutdown should be 403, got ${remoteShutdown.status}: ${remoteShutdown.text}`);
   } finally {
     await stopHub(loopHub);
   }
@@ -552,6 +665,185 @@ test('Steam/Epic discovery from fake roots, dedupe on repeat scan and against ma
   assert(dupEpic.added === false, `manual duplicate of epic exe should be added:false: ${JSON.stringify(dupEpic)}`);
   assert(dupEpic.game.id === epicGame.id && dupEpic.game.source === 'epic', `manual epic duplicate returned: ${JSON.stringify(dupEpic.game)}`);
   assert((await getGames(hub)).length === 3, 'manual duplicates changed game count');
+});
+
+test('GOG/EA/Ubisoft registry discovery labels, executable basenames, dedupe and malformed entries', async () => {
+  const hub = state.hub;
+  const gogDir = path.join(tmpRoot, 'GOG Test');
+  const eaDir = path.join(tmpRoot, 'EA Test');
+  const ubisoftDir = path.join(tmpRoot, 'Ubisoft Test');
+  for (const dir of [gogDir, eaDir, ubisoftDir]) fs.mkdirSync(dir, { recursive: true });
+  const gogExe = path.join(gogDir, 'GogTest.exe');
+  const eaExe = path.join(eaDir, 'EATest.exe');
+  const ubisoftExe = path.join(ubisoftDir, 'UbisoftTest.exe');
+  fs.copyFileSync(fakeExes['GogTest.exe'], gogExe);
+  fs.copyFileSync(fakeExes['EATest.exe'], eaExe);
+  fs.copyFileSync(fakeExes['UbisoftTest.exe'], ubisoftExe);
+
+  regAdd(`${testRegKeys.gog}\\12345`, 'gameName', 'GOG Test');
+  regAdd(`${testRegKeys.gog}\\12345`, 'path', gogDir);
+  regAdd(`${testRegKeys.gog}\\12345`, 'exe', gogExe);
+  regAdd(`${testRegKeys.ea}\\PolsTestEA`, 'ProductName', 'EA Test Game');
+  regAdd(`${testRegKeys.ea}\\PolsTestEA`, 'Install Dir', eaDir);
+  regAdd(`${testRegKeys.ubisoft}\\67890`, 'InstallDir', ubisoftDir);
+
+  const scan = await jsonReq(hub.port, 'POST', '/api/games/scan', {});
+  assert(scan.status === 200 && scan.json && Array.isArray(scan.json.games),
+    `launcher scan: ${scan.status} ${scan.text}`);
+  assert(scan.json.added === 3, `expected 3 launcher games, added ${scan.json.added}: ${JSON.stringify(scan.json.games)}`);
+  const expected = [
+    { source: 'gog', exe: 'GogTest.exe', label: 'GOG Test' },
+    { source: 'ea', exe: 'EATest.exe', label: 'EA Test Game' },
+    { source: 'ubisoft', exe: 'UbisoftTest.exe', label: 'Ubisoft Test' },
+  ];
+  for (const want of expected) {
+    const game = scan.json.games.find(g => String(g.exe).toLowerCase() === want.exe.toLowerCase());
+    assert(game, `${want.source} exe missing: ${JSON.stringify(scan.json.games)}`);
+    assert(game.source === want.source, `${want.source} source: ${game.source}`);
+    assert(game.label === want.label, `${want.source} label: ${game.label}`);
+    assert(!path.isAbsolute(game.exe) && !game.exe.includes('\\'), `${want.source} exe should be basename only: ${game.exe}`);
+    assert(game.enabled === true, `${want.source} should default enabled`);
+  }
+  const rawCfg = fs.readFileSync(path.join(dataDir, 'games.json'), 'utf8');
+  assert(!rawCfg.includes(tmpRoot.replace(/\\/g, '\\\\')) && !rawCfg.includes(fwd(tmpRoot)),
+    'games.json leaked GOG/EA/Ubisoft install paths');
+
+  // Bad/missing metadata is skipped without failing the overall scan.
+  regAdd(`${testRegKeys.gog}\\malformed`, 'gameName', 'Malformed');
+  regAdd(`${testRegKeys.gog}\\malformed`, 'path', path.join(tmpRoot, 'missing-install'));
+  regAdd(`${testRegKeys.gog}\\malformed`, 'exe', 'not-an-executable.txt');
+  const rescan = await jsonReq(hub.port, 'POST', '/api/games/scan', {});
+  assert(rescan.status === 200, `scan with malformed launcher entries failed: ${rescan.status} ${rescan.text}`);
+  assert(rescan.json.added === 0, `launcher rescan should dedupe, added ${rescan.json.added}`);
+  assert(rescan.json.games.length === 6, `launcher rescan games count: ${rescan.json.games.length}`);
+});
+
+test('Manual record now: tracked and ad-hoc starts, active conflict, validation and uploaded runs', async () => {
+  const hub = state.hub;
+  const tracked = await addGameViaApi(hub, 'Pols Manual Start', 'PolsManual.exe');
+  assert(tracked.added === true, `add manual-start fixture: ${JSON.stringify(tracked)}`);
+  const disabled = await jsonReq(hub.port, 'PATCH', `/api/games/${encodeURIComponent(tracked.game.id)}`, { enabled: false });
+  assert(disabled.status === 200 && disabled.json.game.enabled === false, `disable manual-start fixture: ${disabled.status} ${disabled.text}`);
+
+  async function finishAndFindRun(label) {
+    await sleep(1200);
+    const stop = await jsonReq(hub.port, 'POST', '/api/recording/stop', {});
+    assert(stop.status === 200 && stop.json, `manual stop ${label}: ${stop.status} ${stop.text}`);
+    await waitUntil(async () => {
+      const st = await getStatus(hub);
+      return st.state === 'idle' && st.active === false;
+    }, 8000, 150, `${label} recording to stop`);
+    const run = await waitUntil(async () => (await getRuns(hub)).find(r => r.label === label) || null,
+      8000, 150, `${label} run to upload`);
+    assert(run.sampleCount > 0, `${label} sampleCount: ${run.sampleCount}`);
+    assert(fs.existsSync(path.join(dataDir, 'runs', `${run.id}.pols`)), `${label} uploaded .pols missing from hub data`);
+    return run;
+  }
+
+  const trackedProc = launchFake(fakeExes['PolsManual.exe']);
+  try {
+    await sleep(700);
+    const idle = await getStatus(hub);
+    assert(idle.state === 'idle' && idle.active === false, `disabled game auto-started before manual start: ${JSON.stringify(idle)}`);
+
+    const start = await jsonReq(hub.port, 'POST', '/api/recording/start', { gameId: tracked.game.id });
+    assert(start.status === 200 && start.json && start.json.active === true,
+      `tracked manual start: ${start.status} ${start.text}`);
+    assert(start.json.gameId === tracked.game.id && start.json.label === 'Pols Manual Start',
+      `tracked manual status: ${JSON.stringify(start.json)}`);
+    const active = await waitUntil(async () => {
+      const st = await getStatus(hub);
+      return st.active && st.gameId === tracked.game.id && st.state === 'recording' ? st : null;
+    }, 8000, 150, 'tracked manual recording state');
+
+    const conflict = await jsonReq(hub.port, 'POST', '/api/recording/start', { label: 'Second', exe: 'PolsAdHoc.exe' });
+    assert(conflict.status === 409 && conflict.json && /recording already active/i.test(conflict.json.error),
+      `duplicate active start should be 409: ${conflict.status} ${conflict.text}`);
+    assert(active.pid > 0, `tracked recorder pid: ${active.pid}`);
+    const trackedRun = await finishAndFindRun('Pols Manual Start');
+    assert(trackedRun.source === 'pols', `tracked run source: ${trackedRun.source}`);
+  } finally {
+    await killChild(trackedProc);
+  }
+
+  const adhocProc = launchFake(fakeExes['PolsAdHoc.exe']);
+  try {
+    const adhoc = await jsonReq(hub.port, 'POST', '/api/recording/start', {
+      label: 'Pols Ad Hoc Start',
+      exe: fakeExes['PolsAdHoc.exe'],
+    });
+    assert(adhoc.status === 200 && adhoc.json && adhoc.json.active === true,
+      `ad-hoc manual start: ${adhoc.status} ${adhoc.text}`);
+    assert(adhoc.json.gameId === null && adhoc.json.label === 'Pols Ad Hoc Start' &&
+      String(adhoc.json.exe).toLowerCase() === 'polsadhoc.exe', `ad-hoc status: ${JSON.stringify(adhoc.json)}`);
+    const run = await finishAndFindRun('Pols Ad Hoc Start');
+    assert(run.source === 'pols', `ad-hoc run source: ${run.source}`);
+  } finally {
+    await killChild(adhocProc);
+  }
+
+  const unknown = await jsonReq(hub.port, 'POST', '/api/recording/start', { gameId: 'not-a-real-game' });
+  assert(unknown.status === 404 && unknown.json && unknown.json.error, `unknown gameId: ${unknown.status} ${unknown.text}`);
+  for (const body of [
+    {}, { gameId: 7 }, { gameId: '' }, { label: 'Missing exe' }, { exe: 'bad.txt' },
+    { label: 123, exe: 'Valid.exe' }, [], 'not an object',
+  ]) {
+    const r = await jsonReq(hub.port, 'POST', '/api/recording/start', body);
+    assert(r.status === 400, `invalid manual start ${JSON.stringify(body)}: ${r.status} ${r.text}`);
+  }
+  const malformed = await httpReq(hub.port, 'POST', '/api/recording/start', {
+    headers: { 'Content-Type': 'application/json' }, body: '{',
+  });
+  assert(malformed.status === 400, `malformed manual start JSON: ${malformed.status} ${malformed.text}`);
+});
+
+test('Graceful shutdown stops recorder, exits hub and preserves uploaded .pols run', async () => {
+  const shutdownData = path.join(tmpRoot, 'shutdown-hub-data');
+  const hub = await startHub({ dir: shutdownData });
+  let gameProc = null;
+  let recorderPid = null;
+  try {
+    const noType = await httpReq(hub.port, 'POST', '/api/shutdown', { body: '{}' });
+    assert(noType.status === 415, `non-JSON shutdown should be 415: ${noType.status} ${noType.text}`);
+    const wrongMethod = await httpReq(hub.port, 'GET', '/api/shutdown');
+    assert(wrongMethod.status === 405, `GET shutdown should be 405: ${wrongMethod.status} ${wrongMethod.text}`);
+
+    gameProc = launchFake(fakeExes['PolsShutdown.exe']);
+    const start = await jsonReq(hub.port, 'POST', '/api/recording/start', {
+      label: 'Pols Graceful Shutdown',
+      exe: fakeExes['PolsShutdown.exe'],
+    });
+    assert(start.status === 200 && start.json && start.json.active, `shutdown recording start: ${start.status} ${start.text}`);
+    const active = await waitUntil(async () => {
+      const st = await getStatus(hub);
+      return st.active && st.state === 'recording' ? st : null;
+    }, 8000, 150, 'shutdown fixture recording');
+    recorderPid = active.pid;
+    assert(Number.isInteger(recorderPid) && recorderPid > 0, `shutdown recorder pid: ${recorderPid}`);
+    await sleep(1400);
+
+    const request = await jsonReq(hub.port, 'POST', '/api/shutdown', {});
+    assert(request.status === 200 && request.json && request.json.shuttingDown === true,
+      `shutdown response: ${request.status} ${request.text}`);
+    const exited = await childExitsWithin(hub.child, 12000);
+    assert(exited, `hub did not exit within 12 seconds${hub.logs()}`);
+    hub.stopped = true;
+    hubs.delete(hub);
+    await waitUntil(() => !pidIsAlive(recorderPid), 6000, 100, 'recorder child to exit after graceful shutdown');
+
+    const runsDir = path.join(shutdownData, 'runs');
+    const runFiles = fs.existsSync(runsDir) ? fs.readdirSync(runsDir).filter(name => /\.pols$/i.test(name)) : [];
+    assert(runFiles.length > 0, `graceful shutdown did not leave an uploaded .pols run in ${runsDir}`);
+    assert(fs.statSync(path.join(runsDir, runFiles[0])).size > 20, 'shutdown .pols run is empty');
+  } finally {
+    if (gameProc) await killChild(gameProc);
+    if (isAlive(hub.child)) await stopHub(hub);
+    else { hub.stopped = true; hubs.delete(hub); }
+    if (recorderPid && pidIsAlive(recorderPid)) {
+      killPidTree(recorderPid);
+      await waitUntil(() => !pidIsAlive(recorderPid), 3000, 100, 'recorder cleanup').catch(() => {});
+    }
+  }
 });
 
 test('Auto start: launching a tracked game starts recording, Stop finalizes and uploads the run', async () => {
@@ -716,6 +1008,7 @@ try {
     try { await killChild(child); } catch {}
   }
   await sleep(150);
+  cleanupTestRegistryKeys();
   try { fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {}
 }
 console.log(`\n${passed} passed, ${failed} failed`);
