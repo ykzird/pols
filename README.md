@@ -206,12 +206,14 @@ Source layout:
 |---|---|
 | `src/main.zig` | CLI dispatch (`record` / `serve` / `import-amd` / `import` / `sanitize` / `list`) |
 | `src/adlx.zig` | Dynamic ADLX binding (manual COM vtables) |
-| `src/win.zig` | Win32, WinHTTP upload, timing, CPU/RAM, process watch, hotkey helpers |
+| `src/win.zig` | Win32 process/event/registry/shell helpers, WinHTTP upload, timing, CPU/RAM, hotkey helpers |
 | `src/format.zig` | `POLS`/`NPF1` recording parse/encode, header JSON, report HTML, summaries |
 | `src/record.zig` | `record` command (including `--stop-event` graceful stop) |
 | `src/hub.zig` | HTTP server, routes, dashboard/reports, upload/download/delete, games API + supervisor wiring |
 | `src/games.zig` | Auto-tracked games model, JSON persistence, exe/label normalization, launcher discovery |
-| `src/supervisor.zig` | Background game watcher: process polling, recorder child lifecycle, recording status |
+| `src/supervisor.zig` | Background game watcher: process polling, recorder child lifecycle, recording status, manual start/graceful shutdown |
+| `src/tray.zig` | Hidden-window Windows tray icon, context menu, tooltip and balloon notifications |
+| `src/autostart.zig` | Windows-login autostart (`HKCU\...\Run` value) read/write helpers |
 | `src/amd.zig` | Adrenalin CSV / FrameTime importer |
 | `src/importers.zig` | Afterburner/RivaTuner, HWiNFO, PresentMon and CapFrameX CSV importers + sanitized export |
 | `web/report.html` | Source of truth for the report viewer (single file, placeholder `__POLS_DATA__`, inline CSS/JS, no CDN/deps) |
@@ -220,7 +222,7 @@ Source layout:
 | `web/games.html` | Source of truth for the hub auto-tracked games page (`/games`) |
 | `tools/anomaly-check.mjs` | Node regression, recording-inspection and synthetic-injection harness for the report anomaly detector |
 | `tools/import-check.mjs` | Dependency-free synthetic tests for `pols import` formats and `pols sanitize` |
-| `tools/games-check.mjs` | End-to-end tests for auto-tracked games (hub API, discovery, supervisor start/stop) |
+| `tools/games-check.mjs` | End-to-end tests for auto-tracked games (hub API, discovery, manual start, graceful shutdown, tray/autostart, supervisor start/stop) |
 | `docs/ANOMALY_ROADMAP.md` | v1 (deterministic framework) / v2 (tiny learned residual model) roadmap and data strategy |
 | `docs/AUTO_TRACKED_GAMES.md` | Auto-tracked games / automatic recording design, API, UI and testing contract |
 | `docs/CONTRIBUTING_LOGS.md` | Checklist for contributing sanitized logs via the separate corpus workflow |

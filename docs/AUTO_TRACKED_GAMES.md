@@ -1,8 +1,8 @@
 # Auto-tracked games and automatic recording
 
-Status: **MVP implemented** for issue #11 (`docs/AUTO_TRACKED_GAMES.md` is the design contract).
-**Phase 2** (manual record-now, graceful shutdown, tray/notifications, Windows-login autostart,
-more launchers, `/games` UI updates) is specified at the end of this document.
+Status: **MVP and Phase 2 implemented** for issue #11 (`docs/AUTO_TRACKED_GAMES.md` is the design
+contract). Phase 2 adds manual record-now, graceful shutdown, tray/notifications, Windows-login
+autostart, additional launchers and `/games` UI updates as specified at the end of this document.
 
 ## Goal
 
