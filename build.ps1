@@ -9,6 +9,7 @@ Copy-Item (Join-Path $root 'web\report.html') (Join-Path $src 'report.html') -Fo
 Copy-Item (Join-Path $root 'web\index.html') (Join-Path $src 'index.html') -Force
 Copy-Item (Join-Path $root 'web\compare.html') (Join-Path $src 'compare.html') -Force
 Copy-Item (Join-Path $root 'web\games.html') (Join-Path $src 'games.html') -Force
+Copy-Item (Join-Path $root 'web\library.html') (Join-Path $src 'library.html') -Force
 
 # 2) locate Zig (0.14.x)
 $zig = $env:ZIG

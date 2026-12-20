@@ -290,6 +290,34 @@ fn updateActiveLocked(self: *Supervisor) void {
     }
 }
 
+fn exeBasename(exe: []const u8) []const u8 {
+    var base = exe;
+    if (std.mem.lastIndexOfAny(u8, base, "\\/")) |p| base = base[p + 1 ..];
+    return base;
+}
+
+/// Host endpoint argv for the hidden recorder child. Tracked recordings carry
+/// `--game-id <id> --game-exe <exe basename>`; ad-hoc manual starts carry only
+/// `--game-exe <exe basename>`.
+pub fn recorderArgs(
+    allocator: std.mem.Allocator,
+    label: []const u8,
+    exe: []const u8,
+    upload_url: []const u8,
+    stop_event: []const u8,
+    game_id: ?[]const u8,
+) ![]const []const u8 {
+    var args = std.ArrayList([]const u8).init(allocator);
+    errdefer args.deinit();
+    try args.appendSlice(&.{ "record", "--label", label, "--watch", exe, "--upload", upload_url, "--stop-event", stop_event });
+    if (game_id) |gid| {
+        if (gid.len > 0) try args.appendSlice(&.{ "--game-id", gid });
+    }
+    const base = exeBasename(exe);
+    if (base.len > 0) try args.appendSlice(&.{ "--game-exe", base });
+    return args.toOwnedSlice();
+}
+
 fn createActiveLocked(
     self: *Supervisor,
     game_id: ?[]const u8,
@@ -317,18 +345,9 @@ fn createActiveLocked(
     const started = nowRfc3339(ia) orelse return error.OutOfMemory;
     errdefer ia.free(started);
 
-    const argv = [_][]const u8{
-        "record",
-        "--label",
-        label_in,
-        "--watch",
-        exe_in,
-        "--upload",
-        self.upload_url,
-        "--stop-event",
-        event_name,
-    };
-    const proc = win.spawnHiddenProcess(ia, exe_path, &argv) orelse return error.Spawn;
+    const argv = recorderArgs(ia, label_in, exe_in, self.upload_url, event_name, game_id) catch return error.OutOfMemory;
+    defer ia.free(argv);
+    const proc = win.spawnHiddenProcess(ia, exe_path, argv) orelse return error.Spawn;
 
     return .{
         .game_id = gid,
@@ -992,4 +1011,40 @@ test "graceful shutdown signals stop event and reaps exited child" {
     try std.testing.expect(sup.last_finished_at != null);
 
     shutdownGraceful(sup, 100);
+}
+
+test "recorder args carry tracked game metadata and ad-hoc exe basename" {
+    const a = std.testing.allocator;
+    const tracked = try recorderArgs(a, "My Game", "path\\to\\MyGame.exe", "http://127.0.0.1:8787/api/runs", "Local\\Evt", "steam:42");
+    defer a.free(tracked);
+    var has_id = false;
+    var has_exe = false;
+    for (tracked, 0..) |arg, i| {
+        if (std.mem.eql(u8, arg, "--game-id")) {
+            has_id = true;
+            try std.testing.expectEqualStrings("steam:42", tracked[i + 1]);
+        }
+        if (std.mem.eql(u8, arg, "--game-exe")) {
+            has_exe = true;
+            try std.testing.expectEqualStrings("MyGame.exe", tracked[i + 1]);
+        }
+    }
+    try std.testing.expect(has_id and has_exe);
+
+    const adhoc = try recorderArgs(a, "Ad Hoc", "C:/Games/AdHoc.exe", "http://127.0.0.1:8787/api/runs", "Local\\Evt2", null);
+    defer a.free(adhoc);
+    has_id = false;
+    has_exe = false;
+    for (adhoc, 0..) |arg, i| {
+        if (std.mem.eql(u8, arg, "--game-id")) has_id = true;
+        if (std.mem.eql(u8, arg, "--game-exe")) {
+            has_exe = true;
+            try std.testing.expectEqualStrings("AdHoc.exe", adhoc[i + 1]);
+        }
+    }
+    try std.testing.expect(!has_id and has_exe);
+    // Existing flags keep their order at the front.
+    try std.testing.expectEqualStrings("record", adhoc[0]);
+    try std.testing.expectEqualStrings("--label", adhoc[1]);
+    try std.testing.expectEqualStrings("--stop-event", adhoc[7]);
 }

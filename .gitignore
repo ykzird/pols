@@ -8,6 +8,7 @@ src/report.html
 src/index.html
 src/compare.html
 src/games.html
+src/library.html
 
 *.obj
 *.log

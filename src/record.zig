@@ -54,6 +54,8 @@ const Options = struct {
     upload: []const u8 = "",
     watch: []const u8 = "",
     stop_event: []const u8 = "",
+    game_id: []const u8 = "",
+    game_exe: []const u8 = "",
     no_report: bool = false,
     no_csv: bool = false,
     hotkey_vk: i64 = 120, // VK_F9
@@ -69,6 +71,8 @@ pub fn printUsage() void {
         \\  --label <text>      run label (default: watch exe name or "Pols run")
         \\  --watch <exe>       stop when this process exits (e.g. Starfield.exe)
         \\  --stop-event <name> stop cleanly when this Windows named event is signaled
+        \\  --game-id <id>      optional tracked game id stored in the recording header
+        \\  --game-exe <exe>    optional game executable name stored in the recording header
         \\  --out <dir>         output root (default: %%USERPROFILE%%\Documents\pols\runs)
         \\  --upload <url>      POST metrics.pols to a Pols hub after the run
         \\  --no-report         skip report.html
@@ -100,6 +104,10 @@ fn parseArgs(allocator: std.mem.Allocator, args: []const []const u8) Options {
             o.watch = needValue(args, &i, "--watch", &o);
         } else if (std.mem.eql(u8, a, "--stop-event")) {
             o.stop_event = needValue(args, &i, "--stop-event", &o);
+        } else if (std.mem.eql(u8, a, "--game-id")) {
+            o.game_id = needValue(args, &i, "--game-id", &o);
+        } else if (std.mem.eql(u8, a, "--game-exe")) {
+            o.game_exe = needValue(args, &i, "--game-exe", &o);
         } else if (std.mem.eql(u8, a, "--out")) {
             o.out_root = needValue(args, &i, "--out", &o);
         } else if (std.mem.eql(u8, a, "--upload")) {
@@ -410,6 +418,8 @@ pub fn run(allocator: std.mem.Allocator, args: []const []const u8) u8 {
         .label = opt.label,
         .started_at = started_at,
         .source = "pols",
+        .game_id = opt.game_id,
+        .game_exe = opt.game_exe,
         .gpu = sess.gpu_name,
         .gpu_vram_total_mb = sess.vram_total_mb,
         .duration_ms = duration_ms,

@@ -9,11 +9,13 @@
 const std = @import("std");
 const win = @import("win.zig");
 const supervisor = @import("supervisor.zig");
+const settings = @import("settings.zig");
 
 pub const Options = struct {
     port: u16,
     supervisor: *supervisor.Supervisor,
     shutdown: *std.atomic.Value(bool),
+    settings: *settings.Settings,
 };
 
 const state_starting: u8 = 0;
@@ -257,9 +259,9 @@ fn wndProc(hwnd: ?*anyopaque, msg: u32, wparam: usize, lparam: isize) callconv(.
     const self: *Tray = @ptrFromInt(@as(usize, @bitCast(data)));
 
     if (msg != 0 and msg == self.taskbar_msg) {
-        // Explorer restarted and dropped the icon: add it again.
+        // Explorer restarted and dropped the icon: add it again when enabled.
         self.icon_added = false;
-        addIcon(self);
+        if (self.opts.settings.snapshot().show_tray_icon) addIcon(self);
         return 0;
     }
     switch (msg) {
@@ -291,13 +293,30 @@ fn onTick(self: *Tray) void {
     var arena = std.heap.ArenaAllocator.init(std.heap.smp_allocator);
     defer arena.deinit();
     const a = arena.allocator();
+    const cfg = self.opts.settings.snapshot();
+    if (!cfg.show_tray_icon) {
+        removeIcon(self);
+    } else if (!self.icon_added) {
+        addIcon(self);
+    }
     const json = supervisor.statusJson(self.opts.supervisor, a) catch return;
     const snap = parseStatus(a, json) catch return;
     self.recording = snap.recording;
     refreshTooltip(self, snap);
-    if (!self.icon_added) addIcon(self);
     const events = self.tracker.update(snap);
-    for (events.slice()) |ev| balloon(self, ev);
+    if (!cfg.show_tray_icon) return;
+    for (events.slice()) |ev| {
+        if (notifyEnabled(ev.kind, cfg)) balloon(self, ev);
+    }
+}
+
+/// Maps recording transition events to the matching notification setting.
+pub fn notifyEnabled(kind: Kind, cfg: settings.Data) bool {
+    return switch (kind) {
+        .started => cfg.notify_started,
+        .saved => cfg.notify_finished,
+        .failed => cfg.notify_errors,
+    };
 }
 
 fn refreshTooltip(self: *Tray, snap: Snapshot) void {
@@ -652,6 +671,20 @@ test "tooltip text" {
     var buf: [512]u8 = undefined;
     try std.testing.expectEqualStrings("Pols Hub - Idle", tooltipText(&buf, mkSnap(false, "", null, null)));
     try std.testing.expectEqualStrings("Pols Hub - Recording: Game A", tooltipText(&buf, mkSnap(true, "Game A", null, null)));
+}
+
+test "notification settings filter recording events" {
+    const defaults = settings.Data{};
+    try std.testing.expect(notifyEnabled(.started, defaults));
+    try std.testing.expect(notifyEnabled(.saved, defaults));
+    try std.testing.expect(notifyEnabled(.failed, defaults));
+
+    try std.testing.expect(!notifyEnabled(.started, settings.Data{ .notify_started = false }));
+    try std.testing.expect(notifyEnabled(.saved, settings.Data{ .notify_started = false }));
+    try std.testing.expect(!notifyEnabled(.saved, settings.Data{ .notify_finished = false }));
+    try std.testing.expect(notifyEnabled(.failed, settings.Data{ .notify_finished = false }));
+    try std.testing.expect(!notifyEnabled(.failed, settings.Data{ .notify_errors = false }));
+    try std.testing.expect(notifyEnabled(.started, settings.Data{ .notify_errors = false }));
 }
 
 test "wide conversion truncates and terminates" {
