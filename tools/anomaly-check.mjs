@@ -1420,12 +1420,13 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
     const overlapping = (res.events || []).filter(ev =>
       ev.end >= plan.start - TOLERANCE_MS && ev.start <= plan.end + TOLERANCE_MS);
     const matches = overlapping.filter(ev => relevant(plan, ev));
-    const ev = matches[0] || null;
+    const overlapMs = ev => Math.max(0, Math.min(ev.end, plan.end) - Math.max(ev.start, plan.start));
+    const ev = matches.slice().sort((a, b) => overlapMs(b) - overlapMs(a) || a.start - b.start)[0] || null;
     injections.push({
       type, label, attempted: true, skipped: false,
       start: plan.start, end: plan.end, keys: plan.keys,
       detected: matches.length > 0,
-      latencyMs: ev ? +(ev.start - plan.start).toFixed(1) : null,
+      latencyMs: ev ? +Math.max(0, ev.start - plan.start).toFixed(1) : null,
       matchedType: ev ? ev.type : null,
       matchedKeys: ev ? (ev.metrics || []).map(m => m.key) : [],
       overlappingEvents: overlapping.length,
@@ -1435,6 +1436,8 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
 
   const hours = span > 0 ? span / 3600000 : 0;
   const baseCount = (baseRes.events || []).length;
+  const baseBad = (baseRes.events || []).filter(e => e.type === 'bad_sample').length;
+  const baseAnomaly = baseCount - baseBad;
   return {
     file: fileName,
     source: (header && header.source) || '',
@@ -1442,8 +1445,11 @@ function evaluateRecording(rec, baseRes, fileName, notePerf, detectOpts) {
     dtMs: dt,
     baseline: {
       events: baseCount,
+      badSampleEvents: baseBad,
+      anomalyEvents: baseAnomaly,
       hours: +hours.toFixed(4),
-      eventsPerHour: hours > 0 ? +(baseCount / hours).toFixed(2) : 0
+      eventsPerHour: hours > 0 ? +(baseCount / hours).toFixed(2) : 0,
+      anomalyEventsPerHour: hours > 0 ? +(baseAnomaly / hours).toFixed(2) : 0
     },
     injections,
     evalMs: +evalMs.toFixed(1)
@@ -1472,9 +1478,10 @@ function summarizeEval(evalFiles) {
       latencies: []
     };
   }
-  let baseEvents = 0, baseHours = 0, evalMs = 0;
+  let baseEvents = 0, baseBad = 0, baseHours = 0, evalMs = 0;
   for (const f of evalFiles) {
     baseEvents += f.baseline.events;
+    baseBad += f.baseline.badSampleEvents || 0;
     baseHours += f.baseline.hours;
     evalMs += f.evalMs || 0;
     for (const inj of f.injections) {
@@ -1508,12 +1515,16 @@ function summarizeEval(evalFiles) {
     { attempted, detected, recall: attempted ? +(detected / attempted).toFixed(4) : null },
     latencyStats(allLatencies)
   );
+  const baseAnomaly = baseEvents - baseBad;
   return {
     files: evalFiles.length,
     baseline: {
       events: baseEvents,
+      badSampleEvents: baseBad,
+      anomalyEvents: baseAnomaly,
       hours: +baseHours.toFixed(4),
-      eventsPerHour: baseHours > 0 ? +(baseEvents / baseHours).toFixed(2) : 0
+      eventsPerHour: baseHours > 0 ? +(baseEvents / baseHours).toFixed(2) : 0,
+      anomalyEventsPerHour: baseHours > 0 ? +(baseAnomaly / baseHours).toFixed(2) : 0
     },
     byType,
     overall,
@@ -1525,7 +1536,9 @@ function summarizeEval(evalFiles) {
 function printEvalSummary(ev) {
   const b = ev.baseline;
   console.log('eval: synthetic anomaly injection (in-memory copies; baseline unmodified = ' +
-    b.events + ' events / ' + b.hours.toFixed(2) + ' h = ' + b.eventsPerHour.toFixed(1) + ' events/h, may include real anomalies)');
+    b.events + ' events (' + b.anomalyEvents + ' anomaly + ' + b.badSampleEvents + ' data-quality bad_sample) / ' +
+    b.hours.toFixed(2) + ' h = ' + b.eventsPerHour.toFixed(1) + ' events/h, anomaly-only ' +
+    b.anomalyEventsPerHour.toFixed(1) + ' events/h, may include real anomalies)');
   for (const type of INJECTION_ORDER) {
     const t = ev.byType[type];
     const recall = t.attempted ? (100 * t.detected / t.attempted).toFixed(1) + '%' : 'n/a';

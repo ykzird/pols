@@ -42,6 +42,11 @@ to the main Pols repository or attached to ordinary issues.
 - Diverse hardware (AMD/NVIDIA/Intel GPUs, different CPU/RAM) and games/scenes.
 - A few minutes of normal gameplay plus, when available, a known stutter/thermal/loading event
   (label anomalies as user-observed vs synthetic).
+- Clean baseline sessions are especially valuable for v1 false-alarm validation: record normal
+  play with no known performance problem, keep menus/loading/scene transitions in (they are
+  normal behavior), and aim for longer sessions (e.g. 30 min) with optional phase/scene labels.
+  Recordings are deduplicated by content hash before evaluation; sensor-glitch `bad_sample` flags
+  are reported separately from gameplay anomaly counts.
 - Preserve the source format details in the manifest: tool name/version, log type, sample rate
   or bin size, and any unit conversions you noticed.
 - Synthetic/injected anomalies and normal baseline logs are both valuable for validation; see
